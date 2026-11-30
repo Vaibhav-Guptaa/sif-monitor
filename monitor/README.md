@@ -39,7 +39,7 @@ Save the AMC's Excel file as `data/monitor/portfolios/<fund>/<fund>_hybrid_<YYYY
 | Fund | Disclosure page | Why not automatic |
 |---|---|---|
 | Altiva (Edelweiss) | edelweissmf.com/altivasif/statutory/portfolio-of-schemes | Site returns 403 to scripts |
-| Apex (Aditya Birla SL) | apexsif.adityabirlacapital.com/forms-and-downloads/portfolio | JavaScript app; blocks scripts |
+| Apex (Aditya Birla SL) | apexsif.adityabirlacapital.com/download-resource?tab=portfolio (zip or .xls per month; take sheet SIFAHLS; save .xls as .xlsx) | Site firewall rejects scripts. Mar–Oct 2026 added by hand. Derivatives are only in note (3) below GRAND TOTAL; `derivative_notes()` reads them |
 | Arudha (Bandhan) | arudhasif.com/downloads/ | Automatic |
 | Infinity (Kotak) | kotakmf.com/sif/ | JavaScript app |
 | iSIF (ICICI Pru) | isif.icicipruamc.com/media-center/downloads | JavaScript app |
