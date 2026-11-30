@@ -171,7 +171,7 @@
     <h2>Compare funds on one measure, % of each fund's total NAV (same scale in every panel)</h2>
     <div class="sif-controls"><label for="m-metric">Measure <select class="dash-select" id="m-metric" aria-label="Measure">
       <option value="fi">Fixed income incl. arbitrage (debt + T-bills/G-secs + money market + cash + arbitrage book), % of NAV</option><option value="fid">Debt and cash only (excl. arbitrage), % of NAV</option><option value="tb">T-bills and G-secs (sovereign), % of NAV</option><option value="eq">Net equity (shares + futures), % of NAV</option>
-      <option value="calls">Stocks with options written on them, % of NAV</option><option value="arb">Arbitrage book (stock + short future), % of NAV</option><option value="nlg">Net large cap (top 100), % of NAV</option><option value="nmid">Net mid cap (101–250), % of NAV</option><option value="nsm">Net small cap (251+), % of NAV</option></select></label>
+      <option value="calls">Stocks with options written on them, % of NAV</option><option value="nonfno">Non-F&amp;O stock (no stock futures or options exist), % of NAV</option><option value="fnoplain">F&amp;O stock held plain long, % of NAV</option><option value="fnostrat">F&amp;O stock in a strategy, % of NAV</option><option value="arb">Arbitrage book (stock + short future), % of NAV</option><option value="nlg">Net large cap (top 100), % of NAV</option><option value="nmid">Net mid cap (101–250), % of NAV</option><option value="nsm">Net small cap (251+), % of NAV</option></select></label>
       <span class="sif-seg" id="m-layout" role="group" aria-label="Layout"><button type="button" data-mlayout="panels" class="on" aria-pressed="true">One panel per fund</button><button type="button" data-mlayout="together">All on one chart</button></span></div>
     <div class="sif-chart sm" data-draw="mPeers" data-source="monthly families"></div>
     <h2>One fund in detail</h2>
@@ -180,8 +180,11 @@
     <p class="note" data-draw="mFundNote" data-source="monthly families">—</p>
     <h2>Fixed income sleeve: corporate debt, T-bills and G-secs, money market, cash, and the arbitrage book (stock bought, same stock's future sold: a money-market return with no market risk). Bold = fixed income as % of total NAV</h2>
     <div class="sif-chart sm" data-draw="mCash" data-source="monthly families"></div>
-    <h2>Equity sleeve: shares held by market-cap band (bold = shares as % of total NAV; large = top 100 by AMFI rank, mid = 101–250, small = 251+)</h2>
+    <h2>Equity sleeve: shares held by market-cap band, F&amp;O stocks solid and non-F&amp;O stocks hatched (bold = shares as % of total NAV; large = top 100 by AMFI rank, mid = 101–250, small = 251+)</h2>
     <div class="sif-chart sm" data-draw="mCap" data-source="monthly families"></div>
+    <h2>F&amp;O stocks: held in a strategy or plain long, and stock with no F&amp;O contract (bold = shares as % of total NAV)</h2>
+    <div class="sif-chart sm" data-draw="mFno" data-source="monthly families"></div>
+    <p class="note">F&amp;O stock = on NSE's stock-futures list at that month-end (NSE F&amp;O bhavcopy, last trading day of the month), or carrying its own future or option line in the portfolio. In a strategy = the stock's own future is sold against it (arbitrage) or options are written or bought on it; plain long = held with none of these. Non-F&amp;O stocks cannot be hedged stock by stock, only through index futures.</p>
     <h2>Net equity exposure after futures, % of total NAV</h2>
     <div class="sif-chart sm" data-draw="mNet" data-source="monthly families"></div>
     <h2>Where each rupee of the whole fund sits, % of total NAV (adds to 100)</h2>
