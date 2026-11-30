@@ -304,6 +304,15 @@ def num(x):
 def parse_official(path: Path, fund: str):
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     ws = wb.worksheets[0]
+    for w in wb.worksheets:  # multi-strategy files (e.g. Apex: Index, SIFAHLS, SIFAE100, SIFAELS): take the hybrid sheet
+        top = " ".join(str(c) for r in w.iter_rows(max_row=4, values_only=True) for c in r if c)
+        if re.search(r"hybrid\s+long", top, re.I):
+            try:  # an index sheet can name the fund too; require a portfolio header row
+                find_header([tuple(r) for r in w.iter_rows(max_row=40, values_only=True)])
+            except ValueError:
+                continue
+            ws = w
+            break
     rows = [tuple(r) for r in ws.iter_rows(values_only=True)]
     asof = None
     for r in rows[:8]:
@@ -313,12 +322,18 @@ def parse_official(path: Path, fund: str):
                 if m:
                     for fmt in ("%d %B, %Y", "%d %B %Y", "%d-%m-%Y", "%d/%m/%Y", "%d-%b-%Y", "%B %d, %Y"):
                         try:
-                            asof = datetime.strptime(m.group(1).strip().rstrip("."), fmt).date()
+                            asof = datetime.strptime(re.sub(r",\s*", ", ", m.group(1).strip().rstrip(".")), fmt).date()  # 'May 31,2026'
                             break
                         except ValueError:
                             pass
     h, col = find_header(rows)
     lines, section, net_assets, scale = [], None, None, None
+    end = len(rows)
+    for k, r in enumerate(rows[h + 1:], start=h + 1):
+        nm = r[col["name"]] if col.get("name") is not None and col["name"] < len(r) else None
+        if nm is not None and str(nm).strip().lower().startswith(("grand total", "net assets")):
+            end = k
+            break
     for r in rows[h + 1:]:
         name = r[col["name"]] if col.get("name") is not None and col["name"] < len(r) else None
         if name is None:
@@ -352,10 +367,83 @@ def parse_official(path: Path, fund: str):
     # percent scale: fractions (0.0077) or percent (0.77)?
     tot = sum(abs(l["pct"] or 0) for l in lines)
     scale = 100.0 if tot < 5 else 1.0
+    if not any(l["section"] in ("deriv", "fut", "opt") for l in lines):
+        lines += derivative_notes(rows[end + 1:], scale)
     for l in lines:
         l["pct"] = (l["pct"] or 0) * scale
     return dict(fund=fund, asof=asof.isoformat() if asof else None, net_assets_cr=(net_assets or 0) / 100,
                 lines=[classify(l) for l in lines], source="official", file=path.name)
+
+
+NOTE_SEC = re.compile(r"^\(([a-e])\)\s*(other than )?hedging positions? through (futures|options|swaps)", re.I)
+
+
+def derivative_notes(rows: list[tuple], scale: float) -> list[dict]:
+    """Derivative positions that some AMCs (e.g. Aditya Birla Sun Life for Apex) disclose only in the notes below
+    GRAND TOTAL, in SEBI's note (3): (a) hedging futures, (b) other futures, (c) hedging options, (d) other options.
+    Each line gives the underlying and Long/Short, and from mid-2026 a '% to Net Assets' column (futures: notional;
+    options: premium value). No quantities. Where the column is missing, a futures section's stated total
+    ('Total percentage of existing assets ... is 1.65%') is split evenly over its lines, and options get a
+    negligible premium (0.0001% of NAV) so they still mark the stock as 'options written'.
+    Returned in the main table's units (fraction or percent, per scale), signed: Short < 0, Long > 0."""
+    out, sec, hdr, cur = [], None, None, []
+
+    def flush():
+        if not cur:
+            return
+        have = [x for x in cur if x["pct"] is not None]
+        for x in cur:
+            if x["pct"] is None:
+                if sec == "fut" and x.get("sec_total") is not None and not have:
+                    x["pct"] = x["sec_total"] / len(cur)
+                else:
+                    x["pct"] = 1e-4 / scale if sec == "opt" else 0.0  # 0.0001% of NAV, in table units
+            x["pct"] = abs(x["pct"]) * (-1 if x.pop("side") == "short" else 1)
+            x.pop("sec_total", None)
+        out.extend(cur)
+        cur.clear()
+
+    for r in rows:
+        cells = [c for c in r if c is not None and str(c).strip() != ""]
+        if not cells:
+            continue
+        first = str(cells[0]).strip()
+        m = NOTE_SEC.match(first)
+        if m:
+            flush()
+            sec = {"futures": "fut", "options": "opt"}.get(m.group(3).lower())
+            sec = None if re.search(r"\bis\s+nil\b", first, re.I) else sec
+            hdr = None
+            continue
+        if sec is None:
+            continue
+        low = first.lower()
+        if low.startswith("underlying"):
+            hdr = [str(c).lower() if c is not None else "" for c in r]
+            continue
+        if low.startswith("total percentage"):
+            t = re.search(r"([0-9.]+)\s*%", first)
+            if t and cur:
+                for x in cur:  # stated in percent; the main table is in fractions when scale == 100
+                    x["sec_total"] = float(t.group(1)) / scale
+            flush()
+            sec = None if hdr is None else sec
+            hdr = None
+            continue
+        if hdr is None:
+            continue
+        iu = 0
+        il = next((i for i, h in enumerate(hdr) if "long/short" in h), None)
+        ip = next((i for i, h in enumerate(hdr) if "% to net" in h), None)
+        side = str(r[il]).strip().lower() if il is not None and il < len(r) and r[il] is not None else ""
+        if side not in ("long", "short"):
+            continue
+        und = str(r[iu]).strip() if r[iu] is not None else first
+        pct = num(r[ip]) if ip is not None and ip < len(r) else None
+        out_name = f"{und} {'Futures' if sec == 'fut' else 'Options'}"  # suffixes underlying_name() strips
+        cur.append(dict(name=out_name, isin="", ind="", qty=None, mv_lakh=None, pct=pct, section=sec, side=side))
+    flush()
+    return out
 
 
 def classify(l: dict) -> dict:
