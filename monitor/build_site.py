@@ -50,9 +50,10 @@ def main() -> None:
     src = (DASHSRC / "index.html").read_text()
     src = src.replace('<meta name="dash-one-writer">', "").replace('<link rel="stylesheet" href="fonts.css">', "")
     src = re.sub(r'<script src="sif.js"></script>\s*$', "", src.strip())
-    # static research datasets kept in ref/ (not rebuilt nightly): month-end portfolios, IPO and merger-arb ledgers
+    # static research datasets kept in ref/ (not rebuilt nightly): IPO and merger-arb ledgers. The month-end portfolios
+    # (dash/monthly.csv) are written by build.py: workbook rows with the strategy split re-read from disclosures we hold.
     REF = HERE.parent / "data" / "monitor" / "ref"
-    for ref_name, data_name in (("monthly_portfolios", "monthly"), ("ipo_master_15m", "ipo_master"), ("ipo_sif_summary", "ipo_summary"),
+    for ref_name, data_name in (("ipo_master_15m", "ipo_master"), ("ipo_sif_summary", "ipo_summary"),
                      ("ipo_sif_participation", "ipo_part"), ("merger_arb_opportunities", "merger"), ("merger_arb_sif_positions", "merger_pos"),
                      ("workbook_ipo_ledger", "ipo_workbook")):
         if (REF / f"{ref_name}.csv").exists():
