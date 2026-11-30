@@ -606,7 +606,6 @@
   // ---------- trading-strategy breakdown: every rupee of NAV in one bucket; the buckets add to 100 ----------
   // Equity buckets are built stock by stock from the disclosed stock, futures and options lines.
   const SEGS = [
-    ['arb', 'Arbitrage', 'Buys a share and sells its future (same stock). Earns the futures premium, about a money-market rate; no market risk.', '#60a5fa', 'eq'],
     ['cc', 'Covered call', 'Holds the share and sells a call on it. Earns the premium plus gains up to the strike; keeps the full fall.', '#f97316', 'eq'],
     ['cc_put', 'Covered call + put written', 'Holds the share, sells a call and a put on it (covered strangle). More premium; more loss if the share falls.', '#9a3412', 'eq'],
     ['collar', 'Collar', 'Holds the share, sells a call and buys a put on it. Gains capped above, losses capped below.', '#eab308', 'eq'],
@@ -616,6 +615,7 @@
     ['ipo', 'IPO / new listing', 'Shares first traded in the 12 months before the portfolio date (mostly IPOs, plus demerger listings), not held against a future. Usually unhedgeable: new listings have no futures yet.', '#1e293b', 'eq'],
     ['open', 'Plain long stock', 'Owns the share with nothing against it: the full gain and the full loss. This is what drives beta.', '#dc2626', 'eq'],
     ['optb', 'Options bought, premium', 'Premium paid for options, mostly puts (Nifty or stock). Can be lost in full.', '#0891b2', 'eq'],
+    ['arb', 'Arbitrage (counted as fixed income)', 'Buys a share and sells its future (same stock). Earns the futures premium, about a money-market rate, with no market risk, so it sits with debt and cash.', '#60a5fa', 'fi'],
     ['reit', 'REITs and InvITs', 'Listed trusts that own offices, roads or power lines and pay out rent or tolls.', '#a855f7', 'fi'],
     ['units', 'Fund units', 'Units of other funds (liquid, debt or equity ETFs).', '#c4b5fd', 'fi'],
     ['gsec', 'G-secs and state loans', 'Government bonds.', '#166534', 'fi'],
@@ -648,7 +648,7 @@
   }
   dash.draw('conskey', (el) => {
     el.replaceChildren();
-    for (const [grp, title] of [['eq', 'Equity, by trading strategy'], ['fi', 'Debt, cash and other income']]) {
+    for (const [grp, title] of [['eq', 'Equity at risk, by trading strategy'], ['fi', 'Fixed income: arbitrage, debt, cash and other income']]) {
       const h = document.createElement('div'); h.className = 'sif-key-h'; h.textContent = title; el.append(h);
       const box = document.createElement('div'); box.className = 'sif-key';
       for (const [k, name, desc, c, g] of SEGS) {
@@ -696,7 +696,7 @@
         tip.attr('hidden', null).html('');
         tip.append('div').text(r.total ? famLabel() + ', AUM-weighted · ' + list.length + ' funds' : allocLabel(r) + ' · ' + fmtDate(parseDate(r.asof)) + ' · ' + (r.source === 'official' ? 'AMC file' : 'via Groww') + (r.aum_cr ? ' · ₹' + f0(+r.aum_cr) + ' cr' : '')).style('font-weight', 600);
         let t = 0;
-        for (const [grp, title] of [['eq', 'Equity'], ['fi', 'Debt, cash, other']]) {
+        for (const [grp, title] of [['eq', 'Equity at risk'], ['fi', 'Fixed income (arbitrage, debt, cash, other)']]) {
           const g = SEGS.filter((s_) => s_[4] === grp && v[s_[0]] > 0.05); if (!g.length) continue;
           const sub = d3.sum(g, (s_) => v[s_[0]]);
           const hr = tip.append('div').attr('class', 'row').style('margin-top', '4px').style('font-weight', 600); hr.append('span').text(title); hr.append('span').text(f1(sub) + '%');
@@ -1119,7 +1119,9 @@
   const MS = { fund: null, scale: 'log', metric: 'fi', layout: 'panels', basis: 'nav' };
   const mrows = () => {
     const d = rows('monthly'); if (!d) return null; if (cache.has(d)) return cache.get(d);
-    const o = d.map((r) => { const q = { ...r }; for (const k of Object.keys(r)) if (!['fund', 'month', 'asof', 'opt_note'].includes(k)) q[k] = num(r[k]); q.date = parseDate(String(r.asof).slice(0, 10)) || parseDate(r.month + '-01'); q.fi = q.tbills + q.mm_other + q.corp_debt + q.gsec + q.treps_cash; q.sov = q.tbills + q.gsec; q.calls = q.s_calls + q.s_both + q.s_untyped; return q; });
+    const o = d.map((r) => { const q = { ...r }; for (const k of Object.keys(r)) if (!['fund', 'month', 'asof', 'opt_note', 'split_source'].includes(k)) q[k] = num(r[k]); q.date = parseDate(String(r.asof).slice(0, 10)) || parseDate(r.month + '-01'); q.fi_debt = q.tbills + q.mm_other + q.corp_debt + q.gsec + q.treps_cash; q.fi = q.fi_debt + (q.deriv_ok === 1 ? (q.s_arb || 0) : 0); q.sov = q.tbills + q.gsec; q.calls = q.s_calls + q.s_both + q.s_untyped;
+      // no futures or options captured for that month: the stock cannot be called unhedged
+      q.s_nocap = q.deriv_ok === 0 ? q.s_plain : 0; if (q.deriv_ok === 0) q.s_plain = 0; return q; });
     cache.set(d, o); return o;
   };
   const mfunds = () => { const R = mrows(); return R ? d3.groups(R, (r) => r.fund).map(([f, a]) => { a.sort((x, y) => x.date - y.date); return { f, a, last: a[a.length - 1] }; }).sort((x, y) => y.last.aum_cr - x.last.aum_cr) : []; };
@@ -1230,7 +1232,7 @@
     const F = mfunds(); if (!F.length) { failNote(el, dash.data('monthly').status); return; }
     drawLines(el, F.map((g) => ({ name: mname(g.f), c: mfcol(g.f), pts: g.a.map((r) => ({ date: r.date, m: r.month, v: r.aum_cr })) })), { log: MS.scale === 'log', fmt: (v) => '₹' + f0(v) + ' cr', h: 360 });
   });
-  const MLABEL = { fi: 'Fixed income', tb: 'T-bills and G-secs', eq: 'Net equity', calls: 'Stocks with options written', arb: 'Arbitrage book', nlg: 'Net large cap (top 100)', nmid: 'Net mid cap (101–250)', nsm: 'Net small cap (251+)' };
+  const MLABEL = { fi: 'Fixed income incl. arbitrage', fid: 'Debt and cash only', tb: 'T-bills and G-secs', eq: 'Net equity', calls: 'Stocks with options written', arb: 'Arbitrage book', nlg: 'Net large cap (top 100)', nmid: 'Net mid cap (101–250)', nsm: 'Net small cap (251+)' };
   function drawPanels(el, F, key, needDeriv) {
     el.replaceChildren();
     const W0 = el.clientWidth || 900, cols = W0 > 1000 ? 4 : W0 > 700 ? 3 : W0 > 460 ? 2 : 1;
@@ -1260,7 +1262,7 @@
   }
   dash.draw('mPeers', (el) => {
     const F = mfunds(); if (!F.length) { failNote(el, dash.data('monthly').status); return; }
-    const M = { fi: ['fi', false], tb: ['sov', false], eq: ['net_equity', true], calls: ['calls', true], arb: ['s_arb', true], nlg: ['net_large', true], nmid: ['net_mid', true], nsm: ['net_small', true] }[MS.metric];
+    const M = { fi: ['fi', false], fid: ['fi_debt', false], tb: ['sov', false], eq: ['net_equity', true], calls: ['calls', true], arb: ['s_arb', true], nlg: ['net_large', true], nmid: ['net_mid', true], nsm: ['net_small', true] }[MS.metric];
     if (MS.layout !== 'together') { drawPanels(el, F, M[0], M[1]); return; }
     drawLines(el, F.map((g) => ({ name: mname(g.f), c: mfcol(g.f), pts: g.a.filter((r) => !M[1] || r.deriv_ok === 1).map((r) => ({ date: r.date, m: r.month, v: r[M[0]] })) })).filter((it) => it.pts.length), { fmt: (v) => f1(v) + '% of total NAV', h: 340 });
   });
@@ -1276,12 +1278,14 @@
     const l = g.last, A = g.a;
     el.textContent = mname(g.f) + ': ' + A.length + ' month-ends, ' + fmtMon(A[0].date) + ' – ' + fmtMon(l.date) + '; AUM ₹' + f0(A[0].aum_cr) + ' cr → ₹' + f0(l.aum_cr) + ' cr. ' +
       (l.deriv_ok === 0 ? 'No futures or options captured for this fund: arbitrage, net equity and option shares are understated, treat the strategy chart as incomplete. ' : '') +
-      (A.some((r) => /not disclosed/.test(r.opt_note)) ? 'Call-versus-put type was not disclosed in some months (shown as "options written, type not disclosed").' : '');
+      (A.some((r) => /not disclosed/.test(r.opt_note)) ? 'Call-versus-put type was not disclosed in some months (shown as "options written, type not disclosed"). ' : '') +
+      'Strategy split by month: ' + A.map((r) => fmtMon(r.date) + ' ' + (r.split_source === 'AMC file' ? 'AMC file' : r.split_source === 'research workbook' ? 'workbook' : 'Groww copy') + (r.deriv_ok === 0 ? ' (no derivatives captured)' : '')).join(', ') + '.';
   });
   dash.draw('mCash', (el) => {
     const g = curFund(); if (!g) { failNote(el, dash.data('monthly').status); return; }
     drawStack(el, g.a, [{ l: 'Corporate bonds and other debt', c: MCOL.corp, f: (r) => r.corp_debt }, { l: 'T-bills and G-secs (sovereign)', c: MCOL.tb, f: (r) => r.tbills + r.gsec },
-      { l: 'Other money market (CP, CD)', c: MCOL.mm, dark: true, f: (r) => r.mm_other }, { l: 'Cash, TREPS, receivables', c: MCOL.cash, dark: true, f: (r) => r.treps_cash }], { total: true, norm: MS.basis === 'sleeve' });
+      { l: 'Other money market (CP, CD)', c: MCOL.mm, dark: true, f: (r) => r.mm_other }, { l: 'Cash, TREPS, receivables', c: MCOL.cash, dark: true, f: (r) => r.treps_cash },
+      { l: 'Arbitrage (stock + short future of the same stock)', c: MCOL.arb, f: (r) => (r.deriv_ok === 1 ? r.s_arb || 0 : 0) }], { total: true, norm: MS.basis === 'sleeve' });
   });
   dash.draw('mCap', (el) => {
     const g = curFund(); if (!g) { failNote(el, dash.data('monthly').status); return; }
@@ -1299,9 +1303,9 @@
   });
   dash.draw('mStrat', (el) => {
     const g = curFund(); if (!g) { failNote(el, dash.data('monthly').status); return; }
-    const S1 = [{ l: 'Arbitrage (stock + short future)', c: MCOL.arb, f: (r) => r.s_arb }, { l: 'Covered call (calls written on held stock)', c: MCOL.calls, f: (r) => r.s_calls },
+    const S1 = [{ l: 'Covered call (calls written on held stock)', c: MCOL.calls, f: (r) => r.s_calls },
       { l: 'Calls and puts written / collar / protective put', c: MCOL.both, f: (r) => r.s_both }, { l: 'Options written, type not disclosed', c: MCOL.untyped, dark: true, f: (r) => r.s_untyped },
-      { l: 'Plain stock, no hedge', c: MCOL.plain, f: (r) => r.s_plain }, { l: 'IPO / new listing', c: MCOL.ipo, dark: true, f: (r) => r.s_ipo }, { l: 'Corporate bonds and other debt', c: MCOL.corp, f: (r) => r.corp_debt }, { l: 'T-bills and G-secs', c: MCOL.tb, f: (r) => r.tbills + r.gsec },
+      { l: 'Plain stock, no hedge', c: MCOL.plain, f: (r) => r.s_plain }, { l: 'Stock, hedging not captured (no futures or options lines in the source for that month)', c: '#9ca3af', dark: true, f: (r) => r.s_nocap }, { l: 'IPO / new listing', c: MCOL.ipo, dark: true, f: (r) => r.s_ipo }, { l: 'Arbitrage (stock + short future; fixed income)', c: MCOL.arb, f: (r) => r.s_arb }, { l: 'Corporate bonds and other debt', c: MCOL.corp, f: (r) => r.corp_debt }, { l: 'T-bills and G-secs', c: MCOL.tb, f: (r) => r.tbills + r.gsec },
       { l: 'Other money market', c: MCOL.mm, dark: true, f: (r) => r.mm_other }, { l: 'Cash and TREPS', c: MCOL.cash, dark: true, f: (r) => r.treps_cash }, { l: 'Units of other funds', c: '#a3e635', dark: true, f: (r) => r.units || 0 }, { l: 'REITs / InvITs', c: MCOL.reit, f: (r) => r.reit }];
     drawStack(el, g.a, S1, { h: 380, ymax: 100 });
   });

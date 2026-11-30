@@ -458,10 +458,37 @@ def parse_groww_api(path: Path, fund: str):
         lines.append(dict(name=name, isin="", ind=h.get("sector_name") or "", qty=None,
                           mv_lakh=(h["market_value"] or 0) * 100, pct=h["corpus_per"] or 0.0, section="", kind=kind,
                           opt=ot, under=underlying_name(name) if kind in ("FUT", "OPT", "IDXFUT", "IDXOPT") else name))
+    unsigned_futures_fix(lines, f"{fund} {path.name}")
     # net assets = the portfolio's own market values summed (Groww's 'aum' field can move to a later month-end)
     net = sum((h.get("market_value") or 0) for h in d["holdings"]) or d.get("aum")
     return dict(fund=fund, asof=d["portfolio_date"], net_assets_cr=net, lines=lines, source="groww",
                 file=path.name)
+
+
+def unsigned_futures_fix(lines: list[dict], label: str) -> int:
+    """Some copies list every futures line as a positive value (RedHex 31 Oct 2026 on Groww: 61 futures, all
+    positive, each 0.5-1% above the same stock's value; NAV beta 0.05). Groww normally signs shorts negative.
+    A file is treated as unsigned only when it has no negative stock futures at all and at least 80% of its
+    positive stock futures sit at 99-104% of a held position in the same stock (stock plus its futures premium):
+    then every positive stock future in that file is read as a short (arbitrage leg). Isolated matches in signed
+    files are left alone. Returns the number of lines flipped."""
+    fut = [l for l in lines if l["kind"] == "FUT"]
+    pos = [l for l in fut if l["pct"] > 0]
+    if not pos or any(l["pct"] < 0 for l in fut):
+        return 0
+    eq: dict[str, float] = {}
+    for l in lines:
+        if l["kind"] == "EQ":
+            k = norm(l["under"]); eq[k] = eq.get(k, 0.0) + l["pct"]
+    paired = sum(1 for l in pos if eq.get(norm(l["under"]), 0) > 0 and 0.99 <= l["pct"] / eq[norm(l["under"])] <= 1.04)
+    if paired < 0.8 * len(pos):
+        return 0
+    for l in pos:
+        l["pct"] = -l["pct"]
+        if l.get("mv_lakh"):
+            l["mv_lakh"] = -l["mv_lakh"]
+    print(f"  {label}: {len(pos)} futures listed without sign, {paired} paired with an equal stock; read as short")
+    return len(pos)
 
 
 # ---------- analytics ----------

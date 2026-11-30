@@ -170,7 +170,7 @@
     <div class="sif-chart" data-draw="mAum" data-source="monthly families"></div>
     <h2>Compare funds on one measure, % of each fund's total NAV (same scale in every panel)</h2>
     <div class="sif-controls"><label for="m-metric">Measure <select class="dash-select" id="m-metric" aria-label="Measure">
-      <option value="fi">Fixed income (debt + T-bills/G-secs + money market + cash), % of NAV</option><option value="tb">T-bills and G-secs (sovereign), % of NAV</option><option value="eq">Net equity (shares + futures), % of NAV</option>
+      <option value="fi">Fixed income incl. arbitrage (debt + T-bills/G-secs + money market + cash + arbitrage book), % of NAV</option><option value="fid">Debt and cash only (excl. arbitrage), % of NAV</option><option value="tb">T-bills and G-secs (sovereign), % of NAV</option><option value="eq">Net equity (shares + futures), % of NAV</option>
       <option value="calls">Stocks with options written on them, % of NAV</option><option value="arb">Arbitrage book (stock + short future), % of NAV</option><option value="nlg">Net large cap (top 100), % of NAV</option><option value="nmid">Net mid cap (101–250), % of NAV</option><option value="nsm">Net small cap (251+), % of NAV</option></select></label>
       <span class="sif-seg" id="m-layout" role="group" aria-label="Layout"><button type="button" data-mlayout="panels" class="on" aria-pressed="true">One panel per fund</button><button type="button" data-mlayout="together">All on one chart</button></span></div>
     <div class="sif-chart sm" data-draw="mPeers" data-source="monthly families"></div>
@@ -178,7 +178,7 @@
     <div class="sif-controls"><label for="m-fund">Fund <select class="dash-select" id="m-fund" aria-label="Fund" data-draw="mFundSel" data-source="monthly families"></select></label>
       <span class="sif-seg" id="m-basis" role="group" aria-label="Show bars as"><button type="button" data-mbasis="nav" class="on" aria-pressed="true">% of total NAV</button><button type="button" data-mbasis="sleeve">% within the sleeve (each bar = 100)</button></span></div>
     <p class="note" data-draw="mFundNote" data-source="monthly families">—</p>
-    <h2>Fixed income sleeve: corporate debt, T-bills and G-secs, money market, cash (bold = fixed income as % of total NAV)</h2>
+    <h2>Fixed income sleeve: corporate debt, T-bills and G-secs, money market, cash, and the arbitrage book (stock bought, same stock's future sold: a money-market return with no market risk). Bold = fixed income as % of total NAV</h2>
     <div class="sif-chart sm" data-draw="mCash" data-source="monthly families"></div>
     <h2>Equity sleeve: shares held by market-cap band (bold = shares as % of total NAV; large = top 100 by AMFI rank, mid = 101–250, small = 251+)</h2>
     <div class="sif-chart sm" data-draw="mCap" data-source="monthly families"></div>

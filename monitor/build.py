@@ -192,8 +192,35 @@ def main() -> None:
             holdings_automated=r["automated"], disclosure_page=r["disclosure_page"] if isinstance(r["disclosure_page"], str) else ""))
     pd.DataFrame(out).to_csv(DASH / "sources.csv", index=False)
     families().to_csv(DASH / "families.csv", index=False)
+    monthly(s).to_csv(DASH / "monthly.csv", index=False, float_format="%.4f")
     for p in sorted(DASH.glob("*.csv")):
         print(f"  {p.name:14s} {p.stat().st_size/1024:7.1f} KB")
+
+
+def monthly(s: pd.DataFrame) -> pd.DataFrame:
+    """Month-end portfolios for the Monthly view: the research workbook (ref/monthly_portfolios.csv), with the
+    strategy split replaced by the monitor's own reading wherever we hold that month's disclosure (AMC file, or
+    Groww's copy of it with every derivative line). The workbook missed all futures and options for some funds
+    (Apex, Platinum, RedHex), so their stock showed as plain; months still without derivative lines keep
+    deriv_ok = 0 and the page shows that stock as 'hedging not captured'."""
+    m = pd.read_csv(ROOT / "data" / "monitor" / "ref" / "monthly_portfolios.csv")
+    m["split_source"] = "research workbook"
+    s = s[s["source"].isin(["official", "groww"])].copy()
+    s["key"] = s["fund"].str.lower() + "|" + s["asof"].str[:7]
+    s = s.drop_duplicates("key", keep="last").set_index("key")
+    g = lambda r, c: float(r.get(c, 0) or 0)
+    for i, row in m.iterrows():
+        k = str(row["fund"]).lower() + "|" + str(row["month"])
+        if k not in s.index:
+            continue
+        r = s.loc[k]
+        deriv = any(abs(g(r, c)) > 0.01 for c in ("stock_fut_short", "stock_fut_long", "index_fut")) or g(r, "n_opt_written") + g(r, "n_opt_bought") > 0
+        m.loc[i, ["s_arb", "s_calls", "s_both", "s_untyped", "s_plain", "s_ipo", "net_equity"]] = [
+            g(r, "s_arb"), g(r, "s_cc"), g(r, "s_cc_put") + g(r, "s_collar") + g(r, "s_prot_put") + g(r, "s_put_on_held"),
+            g(r, "s_opt_untyped"), g(r, "s_plain"), g(r, "s_ipo"), g(r, "net_equity")]
+        m.loc[i, "deriv_ok"] = 1 if deriv else 0
+        m.loc[i, "split_source"] = "AMC file" if r["source"] == "official" else "Groww copy of the AMC disclosure"
+    return m
 
 
 if __name__ == "__main__":
