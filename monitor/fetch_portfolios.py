@@ -175,3 +175,47 @@ def wayback(funds: dict[str, tuple]) -> list[str]:
 if __name__ == "__main__":
     new = arudha()
     print("new files:", ", ".join(new) if new else "none")
+
+
+def fno_universe() -> list[str]:
+    """Add each completed month-end's F&O stock list to ref/fno_universe.csv from NSE's F&O bhavcopy (UDiFF):
+    stocks with stock futures (FinInstrmTp STF) on the month's last trading day. Used to split each fund's
+    stocks into F&O (hedgeable with their own future/options) and non-F&O."""
+    import csv as _csv
+    import io
+    import zipfile
+    from datetime import timedelta
+    f = ROOT / "data" / "monitor" / "ref" / "fno_universe.csv"
+    have = set()
+    if f.exists():
+        have = {r["month"] for r in _csv.DictReader(f.open())}
+    today = date.today()
+    first_of_month = today.replace(day=1)
+    added = []
+    m = first_of_month - timedelta(days=1)                      # last completed month
+    for _ in range(3):                                          # look back up to three completed months
+        ym = m.strftime("%Y-%m")
+        if ym not in have:
+            d = m
+            for _ in range(8):                                  # last trading day: step back over weekends/holidays
+                url = f"https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{d:%Y%m%d}_F_0000.csv.zip"
+                try:
+                    data = S.get(url)
+                    z = zipfile.ZipFile(io.BytesIO(data))
+                    rows = list(_csv.DictReader(io.TextIOWrapper(z.open(z.namelist()[0]), "utf-8")))
+                    syms = sorted({r["TckrSymb"] for r in rows if r.get("FinInstrmTp") == "STF"})
+                    if syms:
+                        new = not f.exists()
+                        with f.open("a", newline="") as fh:
+                            w = _csv.writer(fh)
+                            if new:
+                                w.writerow(["month", "bhavcopy_date", "symbol"])
+                            for s_ in syms:
+                                w.writerow([ym, d.isoformat(), s_])
+                        added.append(f"{ym} ({len(syms)} stocks, {d})")
+                        break
+                except Exception:
+                    pass
+                d -= timedelta(days=1)
+        m = m.replace(day=1) - timedelta(days=1)
+    return added

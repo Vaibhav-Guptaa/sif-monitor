@@ -143,6 +143,42 @@ def _listing() -> tuple[dict, dict]:
 
 NAME_SYM, LISTED = _listing()
 
+# ---------- F&O universe: stocks with NSE stock futures at each month-end (ref/fno_universe.csv) ----------
+FNO_FIELDS = ("fno_large", "fno_mid", "fno_small", "fno_unclassified", "nonfno_large", "nonfno_mid", "nonfno_small",
+              "nonfno_unclassified", "fno_strategy", "fno_plain")
+FNO_FILE = ROOT / "data" / "monitor" / "ref" / "fno_universe.csv"
+
+
+def _fno() -> dict:
+    import csv
+    out: dict[str, set] = {}
+    if FNO_FILE.exists():
+        for r in csv.DictReader(FNO_FILE.open()):
+            out.setdefault(r["month"], set()).add(r["symbol"].strip().upper())
+    return out
+
+
+FNO = _fno()
+
+
+def nse_symbol(name: str, isin: str = "") -> str:
+    rec = CAP_ISIN.get(isin) if isin else None
+    rec = rec or cap_by_name(name)
+    if rec and rec.get("nse"):
+        return rec["nse"].upper()
+    y = NAME_SYM.get(name) or NAME_SYM.get(norm(name)) or ""
+    return y.split(".")[0].upper() if y else ""
+
+
+def is_fno(name: str, isin: str, asof: str) -> bool:
+    """On NSE's stock-futures list at the portfolio's month-end (latest list on or before it; earliest if before)."""
+    if not FNO:
+        return False
+    months = sorted(FNO)
+    m = max([x for x in months if x <= (asof or "")[:7]] or [months[0]])
+    sym = nse_symbol(name, isin)
+    return bool(sym) and sym in FNO[m]
+
 
 def listed_on(name: str) -> str:
     """First trading day of a stock (ISO date), 'before 2025', or '' if unknown."""
@@ -663,9 +699,13 @@ def summarise(p: dict) -> tuple[dict, list[dict]]:
         eqname.setdefault(ukey(l["name"]), l["name"])
         if l.get("isin"):
             eqisin.setdefault(ukey(l["name"]), l["isin"])
+    eqband = {ukey(l["name"]): (l.get("band") or "Unclassified").lower() for l in eq}
     st = defaultdict(float)
     for k, wk in eqw.items():
         q = pos.get(k, {})
+        # F&O stock: on NSE's stock-futures list at that month-end, or carrying its own future / option line here
+        fno = bool(q) or is_fno(eqname.get(k, ""), eqisin.get(k, ""), p.get("asof") or "")
+        st[("fno_" if fno else "nonfno_") + eqband.get(k, "unclassified")] += wk
         arb = max(min(wk, -q.get("fs", 0.0)), 0.0)
         st["arb"] += arb
         r = wk - arb
@@ -673,6 +713,8 @@ def summarise(p: dict) -> tuple[dict, list[dict]]:
             st["ipo"] += r             # IPO / new listing, the part not held against a future
             st["n_ipo"] += 1
             st["ipo_total"] += wk
+            if fno:                    # an F&O new listing held without its own future or option is plain long
+                st["fno_plain"] += r; st["fno_strategy"] += arb
             continue
         cw, pw, cb, pb, uw = q.get("cw", 0) < 0, q.get("pw", 0) < 0, q.get("cb", 0) > 0, q.get("pb", 0) > 0, q.get("uw", 0) < 0
         if cw and pw:
@@ -689,6 +731,9 @@ def summarise(p: dict) -> tuple[dict, list[dict]]:
             st["opt_untyped"] += r     # options written, type not disclosed
         else:
             st["plain"] += r
+        if fno:                        # F&O stock: in a strategy (own future sold, option written/bought) vs plain long
+            plain_part = r if not (cw or pw or pb or uw) else 0.0
+            st["fno_plain"] += plain_part; st["fno_strategy"] += wk - plain_part
         if q.get("fs", 0.0) < -wk:     # more futures sold than stock held: the excess is a naked short
             st["ov_short_fut"] += q.get("fs", 0.0) + wk
     for k, q in pos.items():
@@ -731,6 +776,7 @@ def summarise(p: dict) -> tuple[dict, list[dict]]:
         s_arb=st["arb"], s_cc=st["cc"], s_cc_put=st["cc_put"], s_collar=st["collar"], s_prot_put=st["prot_put"],
         s_put_on_held=st["put_on_held"], s_opt_untyped=st["opt_untyped"], s_plain=st["plain"],
         s_ipo=st["ipo"], n_ipo=int(st["n_ipo"]), ipo_total=st["ipo_total"],
+        **{k: st[k] for k in FNO_FIELDS},
         s_opt_premium=agg["OPT"] + agg["IDXOPT"],
         f_gsec=agg["GSEC"], f_corp=agg["DEBT"], f_mm=agg["MM"], f_reit=agg["REIT"], f_units=agg["MF"],
         f_cash=((100 - stocks_etc - agg["DEBT"] - agg["GSEC"] - agg["MM"] - agg["IRS"]) if p["source"] == "groww" else agg["CASH"]) + agg["IRS"],

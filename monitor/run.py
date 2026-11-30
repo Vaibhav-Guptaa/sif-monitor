@@ -27,6 +27,7 @@ if __name__ == "__main__":
     print("2/5 portfolios");    print("   new AMC files:", fetch_portfolios.arudha() or "none")
     print("   new Groww snapshots:", fetch_portfolios.groww(holdings.FUNDS) or "none")
     print("   new archived snapshots:", fetch_portfolios.wayback(holdings.FUNDS) or "none")
+    print("   F&O universe:", fetch_portfolios.fno_universe() or "up to date")
     fetch_schemes.main()  # AUM of every SIF strategy (Groww) and official facts (AMFI summary documents, weekly)
     print("3/5 analytics");     analytics.main()
     print("4/5 holdings");      holdings.main()

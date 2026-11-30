@@ -218,6 +218,10 @@ def monthly(s: pd.DataFrame) -> pd.DataFrame:
         m.loc[i, ["s_arb", "s_calls", "s_both", "s_untyped", "s_plain", "s_ipo", "net_equity"]] = [
             g(r, "s_arb"), g(r, "s_cc"), g(r, "s_cc_put") + g(r, "s_collar") + g(r, "s_prot_put") + g(r, "s_put_on_held"),
             g(r, "s_opt_untyped"), g(r, "s_plain"), g(r, "s_ipo"), g(r, "net_equity")]
+        for c in ("fno_large", "fno_mid", "fno_small", "fno_unclassified", "nonfno_large", "nonfno_mid", "nonfno_small",
+                  "nonfno_unclassified", "fno_strategy", "fno_plain"):
+            if c in r.index:
+                m.loc[i, c] = g(r, c)
         m.loc[i, "deriv_ok"] = 1 if deriv else 0
         m.loc[i, "split_source"] = "AMC file" if r["source"] == "official" else "Groww copy of the AMC disclosure"
     return m
