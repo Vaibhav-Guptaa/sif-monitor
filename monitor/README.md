@@ -60,7 +60,7 @@ Groww vs AMFI NAVs (Nov 2026): 4,884 of 4,893 shared dates identical. AMFI has d
 - `sources.py`: fetchers (AMFI, Yahoo)
 - `fetch_nav.py`: universe, NAV history, benchmarks → `data/monitor/raw/`
 - `fetch_portfolios.py`: new official portfolio files (Arudha)
-- `analytics.py`: returns, volatility, beta (OLS and lag-adjusted), alpha, drawdown, capture → `data/monitor/out/`
+- `analytics.py`: rolling 30/91/182/365-day returns (the Rolling returns panel), returns, volatility, beta (OLS and lag-adjusted), alpha, drawdown, capture → `data/monitor/out/`
 - `holdings.py`: portfolio parser, construction, cap split, concentration, trades
 - `build.py`: dashboard CSVs → `data/monitor/dash/`
 - `dashboard/`: the dashboard page (`index.html`, `sif.js`, `fonts.css`)

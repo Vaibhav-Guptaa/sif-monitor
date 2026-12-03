@@ -139,11 +139,16 @@ def nifty_price(start: str = "2025-01-01", want: str | None = None) -> list[tupl
     hold every benchmark at the previous day. want = the latest date AMFI has fund NAVs for: if Yahoo's series ends
     before it, retry a few times, then warn (the next scheduled run catches up)."""
     import time
+    from datetime import datetime, timedelta, timezone
     import yfinance as yf
+    ist = datetime.now(timezone(timedelta(hours=5, minutes=30)))
+    # before the 15:30 IST close Yahoo's bar for today is a live price, not a close: leave it out (15:45 allows for lag)
+    live = ist.strftime("%Y-%m-%d") if (ist.hour, ist.minute) < (15, 45) else None
     out: list[tuple[str, float]] = []
     for attempt in range(4):
         h = yf.Ticker("^NSEI").history(start=start, auto_adjust=False)
-        out = [(d.strftime("%Y-%m-%d"), round(float(c), 2)) for d, c in zip(h.index, h["Close"])]
+        out = [(d.strftime("%Y-%m-%d"), round(float(c), 2)) for d, c in zip(h.index, h["Close"])
+               if d.strftime("%Y-%m-%d") != live]
         if not want or (out and out[-1][0] >= want):
             return out
         time.sleep(60 * (attempt + 1))

@@ -54,7 +54,7 @@
     const by = new Map();
     for (const r of d) {
       if (!by.has(r.id)) by.set(r.id, []);
-      by.get(r.id).push({ date: parseDate(r.date), ds: r.date, nav: num(r.nav), idx: num(r.idx), dd: num(r.dd), vol20: num(r.vol20), vol60: num(r.vol60), beta20: num(r.beta20), beta60: num(r.beta60), ret6m: num(r.ret6m), ret12m: num(r.ret12m), sharpe6m: num(r.sharpe6m) });
+      by.get(r.id).push({ date: parseDate(r.date), ds: r.date, nav: num(r.nav), idx: num(r.idx), dd: num(r.dd), vol20: num(r.vol20), vol60: num(r.vol60), beta20: num(r.beta20), beta60: num(r.beta60), ret1m: num(r.ret1m), ret3m: num(r.ret3m), ret6m: num(r.ret6m), ret12m: num(r.ret12m), sharpe6m: num(r.sharpe6m) });
     }
     for (const a of by.values()) a.sort((x, y) => x.date - y.date);
     cache.set(d, by); return by;
@@ -143,7 +143,8 @@
     }
   }
   function redraw(...names) { for (const n of names) dash.draw(n); }
-  const ALL = ['chips', 'score', 'ts', 'scatter', 'scnote', 'cons', 'constitle', 'consnum', 'constable', 'fundsel', 'ddtiles', 'hist', 'histnote', 'periodsel', 'trades', 'hold', 'holdnote', 'aum', 'aumtitle', 'aumnote', 'attr'];
+  const ROLLS = ['rollnote', 'roll1m', 'roll3m', 'roll6m', 'roll12m', 'rolltable'];
+  const ALL = ['chips', 'score', 'ts', ...ROLLS, 'scatter', 'scnote', 'cons', 'constitle', 'consnum', 'constable', 'fundsel', 'ddtiles', 'hist', 'histnote', 'periodsel', 'trades', 'hold', 'holdnote', 'aum', 'aumtitle', 'aumnote', 'attr'];
 
   function winStart(F, lastDate) {
     const days = { '1m': 30, '3m': 91, '6m': 182, '1y': 365 }[S.win];
@@ -179,6 +180,7 @@
   const btnReset = document.getElementById('sif-reset');
   if (btnReset) btnReset.addEventListener('click', () => { S.range = null; markWin('all'); redraw('ts', 'scatter', 'scnote'); });
   seg('sif-metric', 'data-metric', 'metric', () => redraw('ts', 'tstitle'));
+  seg('sif-roll', 'data-roll', 'rollBench', () => redraw(...ROLLS));
   seg('sif-kind', 'data-kind', 'kind', () => redraw('hold', 'holdnote'));
   for (const th of document.querySelectorAll('#score-table th button[data-sort]')) {
     th.addEventListener('click', () => {
@@ -256,7 +258,7 @@
       b.addEventListener('click', () => {
         if (bench) { S.bench.has(id) ? S.bench.delete(id) : S.bench.add(id); }
         else toggleHL(id);
-        redraw('chips', 'ts', 'scatter', 'score');
+        redraw('chips', 'ts', 'scatter', 'score', ...ROLLS);
       });
       el.append(b);
     };
@@ -329,7 +331,7 @@
   });
 
   // ---------- time series ----------
-  const TS_TITLE = { idx: 'Growth of ₹100', dd: 'Drawdown from peak, %', vol60: 'Rolling 60-day volatility, % a year', vol20: 'Rolling 20-day volatility, % a year', beta60: 'Rolling 60-day beta to Nifty 50', beta20: 'Rolling 20-day beta to Nifty 50', ret6m: 'Trailing 6-month return, %', ret12m: 'Trailing 12-month return, %', sharpe6m: 'Trailing 6-month Sharpe ratio versus the liquid fund' };
+  const TS_TITLE = { idx: 'Growth of ₹100', dd: 'Drawdown from peak, %', vol60: 'Rolling 60-day volatility, % a year', vol20: 'Rolling 20-day volatility, % a year', beta60: 'Rolling 60-day beta to Nifty 50', beta20: 'Rolling 20-day beta to Nifty 50', ret1m: 'Trailing 1-month return, %', ret3m: 'Trailing 3-month return, %', ret6m: 'Trailing 6-month return, %', ret12m: 'Trailing 12-month return, %', sharpe6m: 'Trailing 6-month Sharpe ratio versus the liquid fund' };
   dash.draw('tstitle', (el) => { el.textContent = TS_TITLE[S.metric]; });
 
   function chartFrame(el, height) {
@@ -406,7 +408,7 @@
     svg.append('g').attr('class', 'grid').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(10).tickSize(-(W - m.l - m.r)).tickFormat(''));
     svg.append('g').attr('class', 'axis').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(nx).tickFormat(d3.utcFormat((x.domain()[1] - x.domain()[0]) / 864e5 > 150 ? '%b %y' : '%d %b')));
     svg.append('g').attr('class', 'axis').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(10));
-    const ref = metric === 'idx' ? 100 : ['beta60', 'beta20', 'dd', 'ret6m', 'ret12m', 'sharpe6m'].includes(metric) ? 0 : null;
+    const ref = metric === 'idx' ? 100 : ['beta60', 'beta20', 'dd', 'ret1m', 'ret3m', 'ret6m', 'ret12m', 'sharpe6m'].includes(metric) ? 0 : null;
     if (ref !== null && ref >= y.domain()[0] && ref <= y.domain()[1]) svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(ref)).attr('y2', y(ref)).style('stroke', 'var(--cds-chart-reference)');
     const line = d3.line().x((p) => x(p.date)).y((p) => y(p.v));
     for (const s of series) {
@@ -530,6 +532,94 @@
       const d = { full: dom.full, a: r[0], b: r[1] };
       syncRange(d); render(d);
     });
+  });
+
+  // ---------- rolling returns: four charts, one per horizon ----------
+  const ROLL = [['ret1m', '1 month', 30, 'roll1m'], ['ret3m', '3 months', 91, 'roll3m'], ['ret6m', '6 months', 182, 'roll6m'], ['ret12m', '12 months', 365, 'roll12m']];
+  const rollIds = () => (S.rollBench === 'nifty' ? ['arbitrage', 'nifty_tri'] : ['arbitrage']);
+  const rollDash = (id) => (id in S.slot && S.slot[id] >= C.length ? '7 4' : null);   // a 10th+ fund reuses a hue with a dashed line
+  const rollName = (s) => (!s.bench && s.dash ? '╌ ' : '') + s.name;   // the dash marks which of two same-hue lines is the dashed one
+  function rollPts(D, id, key) { return (D.get(id) || []).filter((r) => Number.isFinite(r[key])).map((r) => ({ date: r.date, ds: r.ds, v: r[key] })); }
+  function rollSeries(F, D, key) {
+    const fundsS = S.hl.map((id) => { const f = F.find((x) => x.id === id); return { id, name: f ? (S.cat === 'all' ? f.brand + ' ' + (CAT_SHORT[f.category] || '') : f.brand) : id, pts: rollPts(D, id, key), c: colorOf(id), dash: rollDash(id), w: 2 }; }).filter((s) => s.pts.length > 1);
+    if (!fundsS.length) return [];
+    const t0 = d3.min(fundsS, (s) => s.pts[0].date);
+    const bn = rollIds().map((id) => { const f = F.find((x) => x.id === id); return { id, bench: true, name: f ? f.brand : id, pts: rollPts(D, id, key).filter((p) => p.date >= t0), c: BENCH_COLOR[id], dash: id === 'arbitrage' ? '2 3' : '6 3', w: 2.4 }; }).filter((s) => s.pts.length > 1);
+    return fundsS.concat(bn);
+  }
+  function drawRoll(el, key, label) {
+    const F = funds(), D = daily();
+    if (!F || !D) { failNote(el, dash.data(!F ? 'funds' : 'daily').status); return; }
+    ensureHL(F);
+    const ser = rollSeries(F, D, key);
+    if (!ser.length) { el.replaceChildren(); const p = document.createElement('p'); p.className = 'note'; p.textContent = S.hl.length ? 'No fund shown is ' + label + ' old yet.' : 'No fund is switched on.'; el.append(p); return; }
+    const { svg, tip, W, H } = chartFrame(el, 330);
+    svg.attr('aria-label', 'Rolling ' + label + ' return of the SIFs shown and the arbitrage fund, %');
+    const all = ser.flatMap((s) => s.pts), meas = svg.append('g');
+    const lw = d3.max(ser, (s) => meas.append('text').text(rollName(s)).node().getComputedTextLength()) || 60; meas.remove();
+    const m = { t: 10, r: Math.min(120, lw + 12), b: 26, l: 40 };
+    const x = d3.scaleUtc().domain(d3.extent(all, (p) => p.date)).range([m.l, W - m.r]);
+    const ext = d3.extent(all, (p) => p.v), pad = (ext[1] - ext[0]) * 0.05 || 1;
+    const y = d3.scaleLinear().domain([Math.min(0, ext[0] - pad), Math.max(0, ext[1] + pad)]).nice().range([H - m.b, m.t]);
+    svg.append('g').attr('class', 'grid').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(7).tickSize(-(W - m.l - m.r)).tickFormat(''));
+    svg.append('g').attr('class', 'axis').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor((W - m.l - m.r) / 70))).tickFormat(d3.utcFormat((x.domain()[1] - x.domain()[0]) / 864e5 > 150 ? '%b %y' : '%d %b')));
+    svg.append('g').attr('class', 'axis').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(7));
+    svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(0)).attr('y2', y(0)).style('stroke', 'var(--cds-chart-reference)').style('stroke-width', 1.4);
+    const focus = (i) => svg.selectAll('[data-s]').style('opacity', function () { return i === null || +this.getAttribute('data-s') === i ? 1 : 0.15; });
+    const line = d3.line().x((p) => x(p.date)).y((p) => y(p.v));
+    ser.forEach((s, i) => svg.append('path').attr('data-s', i).attr('d', line(s.pts)).attr('fill', 'none').style('stroke', s.c).style('stroke-width', s.w).style('stroke-dasharray', s.dash));
+    const ends = ser.map((s, i) => { const p = s.pts[s.pts.length - 1]; return { s, i, p, y: y(p.v) }; }).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 12) ends[i].y = ends[i - 1].y + 12;
+    for (let i = ends.length - 1; i >= 0; i--) { const lim = i === ends.length - 1 ? H - m.b : ends[i + 1].y - 12; if (ends[i].y > lim) ends[i].y = lim; }
+    for (const e of ends) {
+      svg.append('circle').attr('data-s', e.i).attr('cx', x(e.p.date)).attr('cy', y(e.p.v)).attr('r', 2.6).style('fill', e.s.c);
+      svg.append('text').attr('data-s', e.i).attr('x', W - m.r + 6).attr('y', e.y).attr('dy', '0.32em').text(rollName(e.s)).style('fill', e.s.c).style('font-weight', e.s.bench ? 400 : 600);
+    }
+    const guide = svg.append('line').attr('y1', m.t).attr('y2', H - m.b).style('stroke', 'var(--cds-chart-axis)').style('display', 'none');
+    const bis = d3.bisector((p) => p.date).right;
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', Math.max(0, W - m.l - m.r)).attr('height', H - m.t - m.b).style('fill', 'transparent')
+      .on('pointermove', (ev) => {
+        const [px, py] = d3.pointer(ev), dt = x.invert(px);
+        guide.attr('x1', px).attr('x2', px).style('display', null);
+        const at = ser.map((s, i) => { const k = bis(s.pts, dt) - 1; return k >= 0 ? { s, i, v: s.pts[k].v } : null; }).filter(Boolean).sort((a, b) => b.v - a.v);
+        const near = at.length ? at.reduce((a, b) => (Math.abs(y(b.v) - py) < Math.abs(y(a.v) - py) ? b : a)) : null;
+        focus(near ? near.i : null);
+        tip.attr('hidden', null).html(''); tip.append('div').attr('class', 'muted').text(label + ' to ' + fmtDate(dt));
+        for (const r of at) { const d = tip.append('div').attr('class', 'row'); d.append('span').text(rollName(r.s)).style('color', r.s.c); d.append('span').text(sg1(r.v) + '%'); if (near && r.i === near.i) d.style('font-weight', 700); }
+        const tw = tip.node().offsetWidth, left = px + 14 + tw > W ? px - tw - 14 : px + 14;
+        tip.style('left', Math.max(0, left) + 'px').style('top', m.t + 'px');
+      })
+      .on('pointerleave', () => { tip.attr('hidden', ''); guide.style('display', 'none'); focus(null); });
+  }
+  for (const [key, label, , name] of ROLL) dash.draw(name, (el) => drawRoll(el, key, label));
+  function rollStats(D, id, key) {
+    const a = rollPts(D, id, key); if (!a.length) return null;
+    const ref = new Map(rollPts(D, 'arbitrage', key).map((p) => [p.ds, p.v])); const both = a.filter((p) => ref.has(p.ds));
+    return { now: a[a.length - 1].v, low: d3.min(a, (p) => p.v), ahead: id !== 'arbitrage' && both.length ? (100 * both.filter((p) => p.v > ref.get(p.ds)).length) / both.length : NaN, n: a.length };
+  }
+  dash.draw('rollnote', (el) => {
+    const F = funds(), D = daily(); if (!F || !D) { el.textContent = '—'; return; }
+    ensureHL(F);
+    const last = d3.max(S.hl.flatMap((id) => (D.get(id) || []).slice(-1)), (r) => r.date);
+    const cnt = ROLL.map(([key, label]) => S.hl.filter((id) => rollPts(D, id, key).length).length + ' at ' + label).join(', ');
+    el.textContent = (last ? 'NAVs to ' + fmtDate(last) + '. ' : '') + 'Funds old enough for each chart: ' + cnt + '. Hover to read every fund on a date. One fund can stretch the scale: click its name at the top of the page to hide it and the charts rescale.';
+  });
+  dash.draw('rolltable', (el) => {
+    const F = funds(), D = daily(); if (!F || !D) { failNote(el, dash.data(!F ? 'funds' : 'daily').status); return; }
+    ensureHL(F);
+    const R = S.hl.concat(rollIds()).map((id) => ({ id, f: F.find((x) => x.id === id), st: ROLL.map(([key]) => rollStats(D, id, key)) })).filter((r) => r.f && r.st.some(Boolean));
+    const t = document.createElement('table'), th = document.createElement('thead'), h1 = document.createElement('tr'), h2 = document.createElement('tr');
+    const cell = (tag, txt, cls) => { const c = document.createElement(tag); c.textContent = txt; if (cls) c.className = cls; return c; };
+    const c0 = cell('th', 'Fund'); c0.rowSpan = 2; h1.append(c0);
+    for (const [, label] of ROLL) { const g = cell('th', label, 'g gs'); g.colSpan = 3; h1.append(g); h2.append(cell('th', 'Now %', 'gs'), cell('th', 'Low %'), cell('th', 'Ahead %')); }
+    th.append(h1, h2); const tb = document.createElement('tbody');
+    for (const r of R) {
+      const tr = document.createElement('tr'), bench = r.f.kind === 'Benchmark'; if (bench) tr.className = 'bench';
+      const td = cell('td', ''); const sw = document.createElement('span'); sw.className = 'sw'; sw.style.background = bench ? BENCH_COLOR[r.id] : rollDash(r.id) ? `repeating-linear-gradient(135deg, ${colorOf(r.id)} 0 2px, #ffffff 2px 4px)` : colorOf(r.id); td.append(sw, document.createTextNode(label(r.f))); tr.append(td);
+      for (const s of r.st) tr.append(cell('td', s ? sg1(s.now) : '–', 'n gs' + (s && s.now < 0 && !bench ? ' bad' : '')), cell('td', s ? sg1(s.low) : '–', 'n' + (s && s.low < 0 && !bench ? ' bad' : '')), cell('td', s ? fx(s.ahead, f0) : '–', 'n'));
+      tb.append(tr);
+    }
+    t.append(th, tb); el.replaceChildren(t);
   });
 
   // ---------- scatter ----------
