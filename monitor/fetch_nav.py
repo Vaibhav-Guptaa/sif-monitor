@@ -30,6 +30,7 @@ SPONSOR = {  # brand -> sponsoring AMC; fallback only: build.py takes the fund h
     "Platinum": "Mirae Asset", "Titanium": "Tata", "iSIF": "ICICI Prudential", "qsif": "quant",
     "Infinity": "Kotak", "Prism": "Jio BlackRock", "RedHex": "HSBC", "DynaSIF": "360 ONE",
     "Summit": "Invesco", "Sapphire": "Franklin Templeton", "Select": "Sundaram", "WSIF": "The Wealth Company",
+    "H-SIF": "HDFC",  # ISID on AMFI (portal.amfiindia.com/spages/S-41.pdf): "Name of Mutual Fund: HDFC Mutual Fund"; read 3 Dec 2026
 }
 
 

@@ -134,7 +134,7 @@ def main() -> None:
     f.to_csv(DASH / "funds.csv", index=False, float_format="%.4f")
 
     d = pd.read_csv(OUT / "daily.csv")
-    d = d[["id", "date", "nav", "idx", "dd", "vol20", "vol60", "beta20", "beta60", "ret6m", "ret12m", "sharpe6m"]]
+    d = d[["id", "date", "nav", "idx", "dd", "vol20", "vol60", "beta20", "beta60", "ret1m", "ret3m", "ret6m", "ret12m", "sharpe6m"]]
     d.to_csv(DASH / "daily.csv", index=False, float_format="%.4f")
 
     s = pd.read_csv(OUT / "hold_summary.csv")

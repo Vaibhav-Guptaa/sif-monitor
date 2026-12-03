@@ -163,7 +163,7 @@ def rolling(s: pd.Series, nifty: pd.Series, liquid: pd.Series | None = None) -> 
         vol60=r.rolling(60, min_periods=40).std() * np.sqrt(AN) * 100,
         beta60=cov / var,
         beta20=r.rolling(20, min_periods=15).cov(rn) / rn.rolling(20, min_periods=15).var(),
-        ret6m=trailing(s, 182), ret12m=trailing(s, 365),
+        ret1m=trailing(s, 30), ret3m=trailing(s, 91), ret6m=trailing(s, 182), ret12m=trailing(s, 365),
         sharpe6m=(((1 + trailing(s, 182) / 100) ** (365 / 182) - 1) - rf6) / (r.rolling("182D", min_periods=100).std() * np.sqrt(AN)),
     ))
 
