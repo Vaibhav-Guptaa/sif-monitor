@@ -160,6 +160,22 @@
 .sif [data-pane="attribution"] button.pick { font: inherit; background: none; border: 0; padding: 0; color: var(--color-accent, #2563eb); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 .sif [data-pane="attribution"] button.pick:hover { text-decoration-style: solid; }
 .sif [data-pane="attribution"] .neg { color: #b42318; }
+.sif .a-key { display: inline-flex; gap: 6px 12px; align-items: center; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); flex-wrap: wrap; }
+.sif .a-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: -6px; }
+.sif .a-crumb { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 13px; }
+.sif .a-crumb button { font: inherit; background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: 999px; padding: 3px 10px; cursor: pointer; color: var(--color-accent, #2563eb); }
+.sif .a-crumb button[aria-current] { color: var(--color-fg); font-weight: 600; cursor: default; }
+.sif .a-crumb .sep { color: var(--color-fg-muted); }
+.sif .a-heat svg, .sif .a-drill svg, .sif .a-mon svg { display: block; width: 100%; height: auto; overflow: visible; }
+.sif .a-hit { cursor: pointer; fill: transparent; }
+.sif .a-hit:hover { fill: rgba(37,125,224,0.07); }
+.sif .a-hit.nod { cursor: default; }
+.sif svg text.a-lbl { fill: var(--color-fg); font-family: var(--sif-text, inherit); font-size: 12.5px; }
+.sif svg text.a-val { fill: var(--color-fg); font-size: 11.5px; }
+.sif svg text.a-sub { fill: var(--color-fg-muted); font-size: 11px; }
+.a-tip { position: fixed; z-index: 50; pointer-events: none; background: #111827; color: #fff; font-size: 12px; line-height: 1.45; padding: 7px 10px; border-radius: 6px; max-width: 340px; box-shadow: 0 4px 14px rgba(0,0,0,.2); display: none; }
+.a-tip b { font-weight: 600; }
+.sif [data-pane="attribution"] details summary { cursor: pointer; font-weight: 600; margin: 8px 0; }
 </style>
 
 <div class="sif" id="sif">
@@ -220,23 +236,36 @@
   <section class="sif-panel" id="attribution" data-pane="attribution" aria-labelledby="attr-h">
     <header><h2 id="attr-h">Where the return came from: strategy by strategy, since launch</h2><a class="sif-viewlink" href="#" data-view="dashboard" style="text-decoration:none">← Back to dashboard</a></header>
     <p class="note" data-draw="aNote" data-source="attr_meta attr_strat attr_deals attr_log">—</p>
-    <div class="sif-controls"><span class="sif-seg" id="a-unit" role="group" aria-label="Unit"><button type="button" data-aunit="pts" class="on" aria-pressed="true">Points of NAV return</button><button type="button" data-aunit="share" aria-pressed="false">Share of the fund's return</button><button type="button" data-aunit="cr" aria-pressed="false">Profit, ₹ crore</button></span></div>
-    <h2>1. Return by group of strategies (click any number to see the trades behind it)</h2>
-    <div class="sif-tablewrap" data-draw="aGroups" data-source="attr_meta attr_strat attr_deals attr_log"></div>
-    <h2>2. Special opportunities by kind of deal: documented (proof in an exchange filing or portfolio file) and estimated (no filing; worked out from NAV jumps on IPO listing days)</h2>
+    <div class="sif-controls"><span class="sif-seg" id="a-unit" role="group" aria-label="Show as"><button type="button" data-aunit="pts" class="on" aria-pressed="true">Points of NAV return</button><button type="button" data-aunit="share" aria-pressed="false">Share of the fund's return</button><button type="button" data-aunit="cr" aria-pressed="false">Profit, ₹ crore</button></span>
+      <span class="a-key"><i style="background:#257de0"></i>Added to return <i style="background:#ec4647"></i>Took away <i style="background:#5b6474"></i>Total</span></div>
+
+    <h2>1. All funds at a glance: click any cell to open it up below</h2>
+    <p class="note">Colour shows the share of each fund's own return, so funds of different sizes compare fairly: deeper blue added more, red took away. The number is in the unit chosen above.</p>
+    <div class="a-heat" data-draw="aHeat" data-source="attr_meta attr_strat attr_deals attr_log"></div>
+
+    <h2 id="a-drill-h">2. Open up one fund: click a bar to go one level deeper (group → strategy → stock or deal → trades)</h2>
+    <div class="sif-controls"><span class="sif-seg" id="a-fund" role="group" aria-label="Fund" data-draw="aFundSeg" data-source="attr_meta attr_strat attr_deals attr_log"></span></div>
+    <nav class="a-crumb" aria-label="Where you are" data-draw="aCrumb" data-source="attr_meta attr_strat attr_deals attr_log"></nav>
+    <div class="a-drill" data-draw="aDrill" data-source="attr_meta attr_strat attr_deals attr_log"></div>
+    <h2 data-draw="aMonTitle" data-source="attr_meta attr_strat attr_deals attr_log">Month by month</h2>
+    <div class="a-mon" data-draw="aMonthly" data-source="attr_meta attr_strat attr_deals attr_log"></div>
+    <h2 id="a-trades-h" data-draw="aTrTitle" data-source="attr_meta attr_strat attr_deals attr_log">The trades</h2>
+    <div class="sif-controls"><label for="a-tq">Filter by stock, deal or text <input type="search" id="a-tq" placeholder="e.g. INDO-MIM, call" aria-label="Filter trades"></label></div>
+    <div class="sif-tablewrap scroll" data-draw="aTrades" data-source="attr_meta attr_strat attr_deals attr_log"></div>
+
+    <h2>3. Special opportunities by kind of deal: documented (proof in an exchange filing or portfolio file) and estimated (no filing; worked out from NAV jumps on IPO listing days)</h2>
     <div class="sif-tablewrap" data-draw="aSpecial" data-source="attr_meta attr_strat attr_deals attr_log"></div>
-    <h2>3. Every strategy, with what it means</h2>
-    <div class="sif-tablewrap scroll" data-draw="aStrats" data-source="attr_meta attr_strat attr_deals attr_log"></div>
+
     <h2 id="a-deals-h">4. Special-opportunity deals, one by one</h2>
     <div class="sif-controls"><label for="a-dfund">Fund <select class="dash-select" id="a-dfund" aria-label="Fund" data-draw="aDFundSel" data-source="attr_meta attr_strat attr_deals attr_log"></select></label>
       <label for="a-dkind">Kind of deal <select class="dash-select" id="a-dkind" aria-label="Kind of deal" data-draw="aDKindSel" data-source="attr_meta attr_strat attr_deals attr_log"></select></label></div>
     <div class="sif-tablewrap scroll" data-draw="aDeals" data-source="attr_meta attr_strat attr_deals attr_log"></div>
-    <h2 id="a-trades-h">5. Trades behind each number</h2>
-    <div class="sif-controls"><label for="a-tfund">Fund <select class="dash-select" id="a-tfund" aria-label="Fund" data-draw="aTFundSel" data-source="attr_meta attr_strat attr_deals attr_log"></select></label>
-      <label for="a-tstrat">Group or strategy <select class="dash-select" id="a-tstrat" aria-label="Group or strategy" data-draw="aTStratSel" data-source="attr_meta attr_strat attr_deals attr_log"></select></label>
-      <label for="a-tq">Stock, deal or text <input type="search" id="a-tq" placeholder="e.g. INDO-MIM, Covered" aria-label="Filter trades"></label></div>
-    <div class="sif-tablewrap scroll" data-draw="aTrades" data-source="attr_meta attr_strat attr_deals attr_log"></div>
-    <p class="note">How we know: <b>From filings</b> = the portfolio file or an exchange filing shows the position; <b>Matched to NSE price</b> = an option's strike or expiry found by matching its value to NSE prices; <b>Our assumption</b> = we filled a gap (the Note says which); <b>Cannot be seen</b> = NAV return no holding explains (fees, trades inside a month). No fund publishes its trades: each row is a month-end position held until the next file and valued at NSE prices. Points are percentage points of the compounded NAV return; they add up exactly to each fund's official AMFI return. Source: research workbook SIF_Master_Attribution.xlsx; a static dataset, refreshed when the workbook is rebuilt.</p>
+
+    <details><summary>Tables: every group and every strategy, all funds</summary>
+      <div class="sif-tablewrap" data-draw="aGroups" data-source="attr_meta attr_strat attr_deals attr_log"></div>
+      <div class="sif-tablewrap scroll" data-draw="aStrats" data-source="attr_meta attr_strat attr_deals attr_log"></div>
+    </details>
+    <p class="note">How we know: <b>From filings</b> = the portfolio file or an exchange filing shows the position; <b>Matched to NSE price</b> = an option's strike or expiry found by matching its value to NSE prices; <b>Our assumption</b> = we filled a gap (the Note says which); <b>Cannot be seen</b> = NAV return no holding explains (fees, trades inside a month). No fund publishes its trades: each row is a month-end position held until the next file and valued at NSE prices. Points are percentage points of the compounded NAV return; they add up exactly to each fund's official AMFI return. Month by month: each row counts in the month its holding period ends. Source: research workbook SIF_Master_Attribution.xlsx; a static dataset, refreshed when the workbook is rebuilt.</p>
   </section>
 
   <section class="sif-panel" id="timeseries">
