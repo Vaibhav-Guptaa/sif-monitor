@@ -174,7 +174,7 @@
 .sif svg text.a-val { fill: var(--color-fg); font-size: 11.5px; }
 .sif svg text.a-sub { fill: var(--color-fg-muted); font-size: 11px; }
 .sif .a-tree { font-size: 13px; }
-.sif .a-row { display: grid; grid-template-columns: minmax(170px, 36%) 1fr 86px; align-items: center; gap: 0 12px; min-height: 42px; padding: 3px 8px 3px 6px; border-left: 3px solid transparent; border-radius: 6px; }
+.sif .a-row { display: grid; grid-template-columns: minmax(170px, 34%) 1fr 104px; align-items: center; gap: 0 12px; min-height: 42px; padding: 3px 8px 3px 6px; border-left: 3px solid transparent; border-radius: 6px; }
 .sif .a-row.doc { border-left-color: #257de0; } .sif .a-row.est { border-left-color: #f2a600; }
 .sif .a-row[role=button] { cursor: pointer; }
 .sif .a-row[role=button]:hover { background: rgba(17,24,39,.045); }
@@ -196,6 +196,8 @@
 .sif .a-row .trk .end { position: absolute; top: 18px; height: 16px; border-left: 1px dashed #9aa4b2; }
 .sif .a-row .val { text-align: right; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 12.5px; }
 .sif .a-row .val.neg { color: #b42318; }
+.sif .a-row .val small { display: block; font-size: 11px; color: var(--color-fg-muted); }
+.sif .a-row.a-ax .val { font-family: inherit; font-size: 10.5px; line-height: 1.2; color: var(--color-fg-muted); white-space: normal; align-self: end; }
 .sif .a-row.a-ax { min-height: 16px; padding-top: 0; padding-bottom: 0; }
 .sif .a-row.a-ax .trk { height: 14px; }
 .sif .a-row.a-ax .trk span { position: absolute; transform: translateX(-50%); font-size: 10.5px; color: var(--color-fg-muted); font-family: 'IBM Plex Mono', ui-monospace, monospace; }
@@ -284,7 +286,7 @@
       <span class="a-key"><i style="background:#257de0"></i>Added to return <i style="background:#ec4647"></i>Took away <i style="background:#5b6474"></i>Total</span></div>
 
     <h2>1. All funds at a glance: click any cell to open it up below</h2>
-    <p class="note">Colour shows the share of each fund's own return, so funds of different sizes compare fairly: deeper blue added more, red took away. The number is in the unit chosen above.</p>
+    <p class="note">Colour shows the share of each fund's own return, so funds of different sizes compare fairly: deeper blue added more, red took away. The number is in the unit chosen above; the % in brackets is its share of that fund's return, so each column adds up to 100%.</p>
     <div class="a-heat" data-draw="aHeat" data-source="attr_meta attr_strat attr_deals attr_log"></div>
 
     <h2 id="a-drill-h">2. Open up one fund: click a row to open its drawer (group → strategy → stock or deal → its trades)</h2>
