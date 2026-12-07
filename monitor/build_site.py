@@ -55,7 +55,8 @@ def main() -> None:
     REF = HERE.parent / "data" / "monitor" / "ref"
     for ref_name, data_name in (("ipo_master_15m", "ipo_master"), ("ipo_sif_summary", "ipo_summary"),
                      ("ipo_sif_participation", "ipo_part"), ("merger_arb_opportunities", "merger"), ("merger_arb_sif_positions", "merger_pos"),
-                     ("workbook_ipo_ledger", "ipo_workbook")):
+                     ("workbook_ipo_ledger", "ipo_workbook"),
+                     ("attr_meta", "attr_meta"), ("attr_strat", "attr_strat"), ("attr_deals", "attr_deals"), ("attr_log", "attr_log")):
         if (REF / f"{ref_name}.csv").exists():
             DATA.mkdir(parents=True, exist_ok=True); shutil.copy(REF / f"{ref_name}.csv", DATA / f"{data_name}.csv")
     files = sorted(p.name for p in DATA.glob("*.csv"))

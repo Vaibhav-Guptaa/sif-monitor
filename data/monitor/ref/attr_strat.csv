@@ -1,0 +1,89 @@
+fund,group,strat,pts,cr,n,meaning,proof
+Altiva,Special Opportunity (documented),IPO: anchor,0.3581,13.322,22,"Shares allotted as an anchor investor, named in the exchange filing; profit from issue price until sold",Exchange filing
+Apex,Special Opportunity (documented),IPO: anchor,2.9169,4.995,30,"Shares allotted as an anchor investor, named in the exchange filing; profit from issue price until sold",Exchange filing
+Infinity,Special Opportunity (documented),IPO: anchor,0.27,7.528,10,"Shares allotted as an anchor investor, named in the exchange filing; profit from issue price until sold",Exchange filing
+iSIF,Special Opportunity (documented),IPO: anchor,2.037,26.401,19,"Shares allotted as an anchor investor, named in the exchange filing; profit from issue price until sold",Exchange filing
+qsif,Special Opportunity (documented),IPO: anchor,20.1025,65.078,22,"Shares allotted as an anchor investor, named in the exchange filing; profit from issue price until sold",Exchange filing
+Altiva,Special Opportunity (documented),IPO: non-anchor,0.03,2.895,2,Shares allotted in the ordinary IPO quota; proven because a portfolio shows them before listing,Portfolio before listing
+Prism,Special Opportunity (documented),IPO: non-anchor,0.1081,0.339,3,Shares allotted in the ordinary IPO quota; proven because a portfolio shows them before listing,Portfolio before listing
+Altiva,Special Opportunity (documented),QIP,1.4847,70.737,17,Shares bought from the company below market price; profit is that discount,Exchange filing
+Apex,Special Opportunity (documented),QIP,1.2174,4.19,10,Shares bought from the company below market price; profit is that discount,Exchange filing
+Infinity,Special Opportunity (documented),QIP,2.0055,44.152,10,Shares bought from the company below market price; profit is that discount,Exchange filing
+iSIF,Special Opportunity (documented),QIP,0.2387,3.362,4,Shares bought from the company below market price; profit is that discount,Exchange filing
+qsif,Special Opportunity (documented),QIP,2.0669,6.039,4,Shares bought from the company below market price; profit is that discount,Exchange filing
+Altiva,Special Opportunity (documented),Partly-paid shares,0.1136,1.731,17,"Partly-paid share held, full share sold as a future, until the price gap closes",Portfolio files
+Altiva,Special Opportunity (documented),Merger trades,-0.0566,-1.398,12,"Target share held, acquirer's future sold at the merger ratio, until the gap closes",Portfolio files
+Prism,Special Opportunity (documented),Merger trades,0.1732,0.673,22,"Target share held, acquirer's future sold at the merger ratio, until the gap closes",Portfolio files
+iSIF,Special Opportunity (documented),Merger trades,0.0481,0.356,12,"Target share held, acquirer's future sold at the merger ratio, until the gap closes",Portfolio files
+Altiva,Special Opportunity (documented),Demerger trades,0.1644,9.246,6,Share held into a split-up of the company,Portfolio files
+iSIF,Special Opportunity (documented),Demerger trades,0.1509,1.172,3,Share held into a split-up of the company,Portfolio files
+Altiva,Special Opportunity (documented),Buybacks,0.0122,0.089,3,Shares sold back to the company above market price (we assume the fund took part),Held; we assume it tendered
+Apex,Special Opportunity (documented),Buybacks,0.0023,0.002,1,Shares sold back to the company above market price (we assume the fund took part),Held; we assume it tendered
+iSIF,Special Opportunity (documented),Buybacks,0.0116,0.114,1,Shares sold back to the company above market price (we assume the fund took part),Held; we assume it tendered
+Altiva,Special Opportunity (estimated),Special Opportunity (estimated),0.4781,3.822,1,"NAV jumped on days IPOs listed well; no filing or portfolio shows the shares, so we worked it out",None: our calculation
+Prism,Special Opportunity (estimated),Special Opportunity (estimated),1.5051,5.436,25,"NAV jumped on days IPOs listed well; no filing or portfolio shows the shares, so we worked it out",None: our calculation
+Altiva,Writing options on shares,Covered calls,2.1758,73.535,2297,"Shares held, calls sold on them: premium earned, upside given up",
+Apex,Writing options on shares,Covered calls,1.8407,2.778,820,"Shares held, calls sold on them: premium earned, upside given up",
+Infinity,Writing options on shares,Covered calls,0.0803,-0.432,264,"Shares held, calls sold on them: premium earned, upside given up",
+iSIF,Writing options on shares,Covered calls,0.8867,7.602,173,"Shares held, calls sold on them: premium earned, upside given up",
+Altiva,Writing options on shares,"Collars: call written, put bought",-0.0112,-0.365,7,Covered call plus a put that limits the loss,
+Apex,Writing options on shares,"Collars: call written, put bought",-0.0382,-0.195,3,Covered call plus a put that limits the loss,
+Prism,Writing options on shares,"Collars: call written, put bought",0.4573,1.711,393,Covered call plus a put that limits the loss,
+iSIF,Writing options on shares,"Collars: call written, put bought",0.0059,-0.403,64,Covered call plus a put that limits the loss,
+Altiva,Writing options on shares,Puts and uncovered calls written,-0.4621,-56.555,844,Options sold with no shares behind them: earns if stocks stay quiet,
+Apex,Writing options on shares,Puts and uncovered calls written,0.2591,0.131,98,Options sold with no shares behind them: earns if stocks stay quiet,
+Infinity,Writing options on shares,Puts and uncovered calls written,0.1599,3.369,28,Options sold with no shares behind them: earns if stocks stay quiet,
+iSIF,Writing options on shares,Puts and uncovered calls written,0.1236,0.963,20,Options sold with no shares behind them: earns if stocks stay quiet,
+Altiva,Shares held without options,Shares with no hedge,0.1022,-21.321,91,Plain shares: full gain and full loss,
+Apex,Shares held without options,Shares with no hedge,0.2531,-0.299,337,Plain shares: full gain and full loss,
+Infinity,Shares held without options,Shares with no hedge,0.5062,14.809,17,Plain shares: full gain and full loss,
+Prism,Shares held without options,Shares with no hedge,0.0,0.0,1,Plain shares: full gain and full loss,
+iSIF,Shares held without options,Shares with no hedge,6.4282,85.857,403,Plain shares: full gain and full loss,
+qsif,Shares held without options,Shares with no hedge,-0.3555,-2.138,49,Plain shares: full gain and full loss,
+Altiva,Shares held without options,Recently listed shares,-0.0373,-5.064,8,"Shares listed in the last 12 months, bought in the market or with no proof of allotment",
+Apex,Shares held without options,Recently listed shares,0.19,0.635,19,"Shares listed in the last 12 months, bought in the market or with no proof of allotment",
+Infinity,Shares held without options,Recently listed shares,0.1894,5.504,2,"Shares listed in the last 12 months, bought in the market or with no proof of allotment",
+iSIF,Shares held without options,Recently listed shares,1.7659,18.485,22,"Shares listed in the last 12 months, bought in the market or with no proof of allotment",
+qsif,Shares held without options,Recently listed shares,1.0905,0.134,4,"Shares listed in the last 12 months, bought in the market or with no proof of allotment",
+Altiva,Shares held without options,REITs and InvITs,0.3989,18.2,76,Property and infrastructure trust units,
+Apex,Shares held without options,REITs and InvITs,0.1691,0.172,12,Property and infrastructure trust units,
+Infinity,Shares held without options,REITs and InvITs,0.0167,0.486,1,Property and infrastructure trust units,
+Prism,Shares held without options,REITs and InvITs,0.0832,0.528,22,Property and infrastructure trust units,
+qsif,Shares held without options,REITs and InvITs,0.7636,-0.506,10,Property and infrastructure trust units,
+Altiva,Market hedge,Nifty hedge and short futures,0.321,20.232,20,"Index options and futures, and stock futures sold, to cut market risk",
+Apex,Market hedge,Nifty hedge and short futures,0.9004,2.071,18,"Index options and futures, and stock futures sold, to cut market risk",
+Infinity,Market hedge,Nifty hedge and short futures,0.009,0.766,5,"Index options and futures, and stock futures sold, to cut market risk",
+Prism,Market hedge,Nifty hedge and short futures,0.0321,-0.094,38,"Index options and futures, and stock futures sold, to cut market risk",
+iSIF,Market hedge,Nifty hedge and short futures,-0.4441,0.668,16,"Index options and futures, and stock futures sold, to cut market risk",
+qsif,Market hedge,Nifty hedge and short futures,1.0541,3.903,15,"Index options and futures, and stock futures sold, to cut market risk",
+Altiva,Interest and arbitrage income,Bonds and cash,4.4874,203.5,74,"Interest on bonds, treasury bills and cash",
+Apex,Interest and arbitrage income,Bonds and cash,2.8752,5.534,41,"Interest on bonds, treasury bills and cash",
+Infinity,Interest and arbitrage income,Bonds and cash,1.3968,31.941,14,"Interest on bonds, treasury bills and cash",
+Prism,Interest and arbitrage income,Bonds and cash,1.2155,4.896,20,"Interest on bonds, treasury bills and cash",
+iSIF,Interest and arbitrage income,Bonds and cash,1.661,17.773,52,"Interest on bonds, treasury bills and cash",
+qsif,Interest and arbitrage income,Bonds and cash,3.1465,9.256,21,"Interest on bonds, treasury bills and cash",
+Altiva,Interest and arbitrage income,"Arbitrage: share held, future sold",0.4527,22.419,208,Share held and its own future sold: a fixed return of about 7% a year,
+Apex,Interest and arbitrage income,"Arbitrage: share held, future sold",0.1548,0.593,18,Share held and its own future sold: a fixed return of about 7% a year,
+Infinity,Interest and arbitrage income,"Arbitrage: share held, future sold",0.2955,6.796,21,Share held and its own future sold: a fixed return of about 7% a year,
+Prism,Interest and arbitrage income,"Arbitrage: share held, future sold",0.0241,0.115,37,Share held and its own future sold: a fixed return of about 7% a year,
+iSIF,Interest and arbitrage income,"Arbitrage: share held, future sold",0.145,1.279,22,Share held and its own future sold: a fixed return of about 7% a year,
+qsif,Interest and arbitrage income,"Arbitrage: share held, future sold",0.3996,0.666,11,Share held and its own future sold: a fixed return of about 7% a year,
+Altiva,Share trades between month-ends,Shares bought or sold between month-ends,-0.3055,-18.211,1,Two files differ; we assume the change happened evenly in between,
+Apex,Share trades between month-ends,Shares bought or sold between month-ends,0.1823,0.727,1,Two files differ; we assume the change happened evenly in between,
+Infinity,Share trades between month-ends,Shares bought or sold between month-ends,-0.066,-2.282,1,Two files differ; we assume the change happened evenly in between,
+Prism,Share trades between month-ends,Shares bought or sold between month-ends,0.1201,0.592,1,Two files differ; we assume the change happened evenly in between,
+iSIF,Share trades between month-ends,Shares bought or sold between month-ends,-2.0211,-14.774,1,Two files differ; we assume the change happened evenly in between,
+qsif,Share trades between month-ends,Shares bought or sold between month-ends,-0.9197,-4.634,1,Two files differ; we assume the change happened evenly in between,
+Altiva,Cannot be seen,Before the first portfolio came out,0.0859,0.292,1,"NAV return in the first days, when holdings were not yet public",
+Infinity,Cannot be seen,Before the first portfolio came out,0.9584,8.135,1,"NAV return in the first days, when holdings were not yet public",
+Prism,Cannot be seen,Before the first portfolio came out,0.3515,0.614,1,"NAV return in the first days, when holdings were not yet public",
+iSIF,Cannot be seen,Before the first portfolio came out,-0.5929,-3.671,1,"NAV return in the first days, when holdings were not yet public",
+qsif,Cannot be seen,Before the first portfolio came out,-2.4719,-3.314,1,"NAV return in the first days, when holdings were not yet public",
+Altiva,Cannot be seen,Fees and trades we cannot see,1.6391,117.799,2,"Fund fees, trades opened and closed inside a month, and pricing gaps",
+Apex,Cannot be seen,Fees and trades we cannot see,-0.4252,2.335,2,"Fund fees, trades opened and closed inside a month, and pricing gaps",
+Infinity,Cannot be seen,Fees and trades we cannot see,-0.0683,-5.131,2,"Fund fees, trades opened and closed inside a month, and pricing gaps",
+Prism,Cannot be seen,Fees and trades we cannot see,-0.8789,-3.595,1,"Fund fees, trades opened and closed inside a month, and pricing gaps",
+iSIF,Cannot be seen,Fees and trades we cannot see,-0.2168,-6.991,2,"Fund fees, trades opened and closed inside a month, and pricing gaps",
+qsif,Cannot be seen,Fees and trades we cannot see,3.0768,7.594,2,"Fund fees, trades opened and closed inside a month, and pricing gaps",
+Infinity,Cannot be seen,Months with no portfolio published,-0.0284,-1.976,1,NAV return we cannot split because that month's file is missing,
+qsif,Cannot be seen,Months with no portfolio published,2.3412,8.651,1,NAV return we cannot split because that month's file is missing,
