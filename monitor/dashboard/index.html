@@ -173,6 +173,50 @@
 .sif svg text.a-lbl { fill: var(--color-fg); font-family: var(--sif-text, inherit); font-size: 12.5px; }
 .sif svg text.a-val { fill: var(--color-fg); font-size: 11.5px; }
 .sif svg text.a-sub { fill: var(--color-fg-muted); font-size: 11px; }
+.sif .a-tree { font-size: 13px; }
+.sif .a-row { display: grid; grid-template-columns: minmax(170px, 36%) 1fr 86px; align-items: center; gap: 0 12px; min-height: 42px; padding: 3px 8px 3px 6px; border-left: 3px solid transparent; border-radius: 6px; }
+.sif .a-row.doc { border-left-color: #257de0; } .sif .a-row.est { border-left-color: #f2a600; }
+.sif .a-row[role=button] { cursor: pointer; }
+.sif .a-row[role=button]:hover { background: rgba(17,24,39,.045); }
+.sif .a-row[role=button]:focus-visible { outline: 2px solid #257de0; outline-offset: 1px; }
+.sif .a-row.focus { background: rgba(37,125,224,.09); }
+.sif .a-row.tot { border-top: 1px solid var(--color-border-line); border-radius: 0; margin-top: 2px; }
+.sif .a-row.tot .t b, .sif .a-row.tot .val { font-weight: 600; }
+.sif .a-row .nm { display: flex; gap: 6px; align-items: flex-start; min-width: 0; }
+.sif .a-row .chev { flex: none; width: 12px; font-size: 9px; line-height: 18px; color: var(--color-fg-muted); transition: transform .25s ease; }
+.sif .a-row.on .chev { transform: rotate(90deg); color: var(--color-fg); }
+.sif .a-row .t { min-width: 0; }
+.sif .a-row .t b { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sif .a-row.on .t b { font-weight: 600; }
+.sif .a-row .t small { display: block; color: var(--color-fg-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sif .a-row .trk { position: relative; height: 20px; }
+.sif .a-row .trk .z { position: absolute; top: -8px; bottom: -8px; width: 1px; background: #9aa4b2; }
+.sif .a-row .trk .bar { position: absolute; top: 2px; height: 16px; border-radius: 3px; min-width: 2px; transition: opacity .2s; }
+.sif .a-row .trk .bar.pos { background: #257de0; } .sif .a-row .trk .bar.neg { background: #ec4647; } .sif .a-row .trk .bar.tot { background: #5b6474; }
+.sif .a-row .trk .end { position: absolute; top: 18px; height: 16px; border-left: 1px dashed #9aa4b2; }
+.sif .a-row .val { text-align: right; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 12.5px; }
+.sif .a-row .val.neg { color: #b42318; }
+.sif .a-row.a-ax { min-height: 16px; padding-top: 0; padding-bottom: 0; }
+.sif .a-row.a-ax .trk { height: 14px; }
+.sif .a-row.a-ax .trk span { position: absolute; transform: translateX(-50%); font-size: 10.5px; color: var(--color-fg-muted); font-family: 'IBM Plex Mono', ui-monospace, monospace; }
+.sif .a-row.on.k-st { background: #e6eef9; } .sif .a-row.on.k-it { background: #ece7f7; } .sif .a-row.on.k-tr { background: #f7eedb; }
+.sif .a-row.on { border-radius: 6px 6px 0 0; }
+.sif .a-row.on + .a-dr > .a-in > .a-box { margin-top: 0; }
+.sif .a-dr { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows .32s ease, opacity .25s ease; }
+.sif .a-dr.open { grid-template-rows: 1fr; opacity: 1; }
+.sif .a-dr.done { transition: none; }
+.sif .a-dr > .a-in { overflow: hidden; min-height: 0; }
+.sif .a-box { margin: 2px 0 10px 16px; padding: 4px 0 8px 8px; border-left: 3px solid var(--lvc); background: var(--lvb); border-radius: 0 10px 10px 0; }
+.sif .a-dr.k-st { --lvb: #f1f5fb; --lvc: #6f93c6; }
+.sif .a-dr.k-it { --lvb: #f5f2fb; --lvc: #9a85c8; }
+.sif .a-dr.k-tr { --lvb: #fbf6ec; --lvc: #c79a45; }
+.sif .a-foot { margin: 4px 0 0 21px; font-size: 11.5px; color: var(--color-fg-muted); }
+.sif .a-trw { max-height: 380px; overflow: auto; margin: 4px 8px 0 0; background: var(--color-panel); border-radius: 8px; }
+.sif .a-trw table { font-size: 12px; }
+.sif .a-lev { display: inline-flex; gap: 4px; align-items: center; font-size: 11.5px; color: var(--color-fg-muted); }
+.sif .a-lev i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border-left: 3px solid; }
+@media (prefers-reduced-motion: reduce) { .sif .a-dr, .sif .a-row .chev { transition: none; } }
+@media (max-width: 640px) { .sif .a-row { grid-template-columns: minmax(120px, 42%) 1fr 70px; gap: 0 8px; } }
 .a-tip { position: fixed; z-index: 50; pointer-events: none; background: #111827; color: #fff; font-size: 12px; line-height: 1.45; padding: 7px 10px; border-radius: 6px; max-width: 340px; box-shadow: 0 4px 14px rgba(0,0,0,.2); display: none; }
 .a-tip b { font-weight: 600; }
 .sif [data-pane="attribution"] details summary { cursor: pointer; font-weight: 600; margin: 8px 0; }
@@ -243,9 +287,10 @@
     <p class="note">Colour shows the share of each fund's own return, so funds of different sizes compare fairly: deeper blue added more, red took away. The number is in the unit chosen above.</p>
     <div class="a-heat" data-draw="aHeat" data-source="attr_meta attr_strat attr_deals attr_log"></div>
 
-    <h2 id="a-drill-h">2. Open up one fund: click a bar to go one level deeper (group → strategy → stock or deal → trades)</h2>
+    <h2 id="a-drill-h">2. Open up one fund: click a row to open its drawer (group → strategy → stock or deal → its trades)</h2>
+    <p class="note">Drawers open in place, so the row you opened, the rows beside it and the fund total stay in view. Each level has its own tint: <span class="a-lev"><i style="background:#f1f5fb;border-color:#6f93c6"></i>strategies</span> <span class="a-lev"><i style="background:#f5f2fb;border-color:#9a85c8"></i>stocks or deals</span> <span class="a-lev"><i style="background:#fbf6ec;border-color:#c79a45"></i>trades</span>. Blue stripe = Special Opportunity (documented), yellow stripe = Special Opportunity (estimated).</p>
     <div class="sif-controls"><span class="sif-seg" id="a-fund" role="group" aria-label="Fund" data-draw="aFundSeg" data-source="attr_meta attr_strat attr_deals attr_log"></span></div>
-    <nav class="a-crumb" aria-label="Where you are" data-draw="aCrumb" data-source="attr_meta attr_strat attr_deals attr_log"></nav>
+    <nav class="a-crumb" aria-label="Selected row" data-draw="aCrumb" data-source="attr_meta attr_strat attr_deals attr_log"></nav>
     <div class="a-drill" data-draw="aDrill" data-source="attr_meta attr_strat attr_deals attr_log"></div>
     <h2 data-draw="aMonTitle" data-source="attr_meta attr_strat attr_deals attr_log">Month by month</h2>
     <div class="a-mon" data-draw="aMonthly" data-source="attr_meta attr_strat attr_deals attr_log"></div>
