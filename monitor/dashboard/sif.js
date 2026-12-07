@@ -1574,7 +1574,7 @@
         const x = lw + cw * j, c = tot ? '#ffffff' : has ? col(sh) : '#fafafa';
         const gg = svg.append('g').style('cursor', has ? 'pointer' : 'default');
         gg.append('rect').attr('x', x + 1).attr('y', y + 1).attr('width', cw - 2).attr('height', rh - 2).attr('rx', 4).attr('fill', c).attr('stroke', tot ? '#c9d1dc' : 'none');
-        gg.append('text').attr('class', 'a-val').attr('x', x + cw / 2).attr('y', y + rh / 2 + 4).attr('text-anchor', 'middle').style('fill', tot ? '#111827' : ink(c)).style('font-weight', tot ? 600 : 500).text(has ? aFmt[AS.unit](v) : '–');
+        gg.append('text').attr('class', 'a-val').attr('x', x + cw / 2).attr('y', y + rh / 2 + 4).attr('text-anchor', 'middle').style('fill', tot ? '#111827' : ink(c)).style('font-weight', tot ? 600 : 500).text(has ? (AS.unit === 'share' ? aFmt.share(v) : aFmt[AS.unit](v) + '  (' + d3.format('.0%')(sh) + ')') : '–');
         if (has) gg.on('mousemove', (ev) => tip(ev, `<b>${esc(f)} · ${esc(tot ? 'whole fund' : g)}</b><br>${d3.format('+.2f')(pts)} points of NAV · ${d3.format('.0%')(sh)} of the fund's return · ₹${d3.format(',.1f')(cr)} cr<br><i>Click to open</i>`)).on('mouseleave', () => tip())
           .on('click', () => { tip(); aGo(f, tot ? [] : [g], true); });
       });
@@ -1639,7 +1639,8 @@
     const lo = d3.min(it, (d) => Math.min(d.a, d.b, 0)), hi = d3.max(it, (d) => Math.max(d.a, d.b, 0));
     const x = d3.scaleLinear().domain([lo, hi === lo ? lo + 1 : hi]).nice().range([0, 100]);
     const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
-    const ax = mk('div', 'a-row a-ax'), axT = mk('div', 'trk'); ax.append(mk('div', 'nm'), axT, mk('div', 'val'));
+    const base = parent ? parent.pts : A.ret.get(f), showPct = !(AS.unit === 'share' && !parent), pc = d3.format('.0%');
+    const ax = mk('div', 'a-row a-ax'), axT = mk('div', 'trk'); ax.append(mk('div', 'nm'), axT, mk('div', 'val', showPct ? (parent ? AS.unit === 'pts' ? 'points · % of row above' : '% of row above' : AS.unit === 'pts' ? "points · % of fund's return" : "% of fund's return") : ''));
     for (const t of x.ticks(5)) { const s = mk('span', '', AS.unit === 'share' ? d3.format('.0%')(t) : d3.format('~g')(t)); s.style.left = x(t) + '%'; axT.append(s); }
     host.append(ax);
     for (const d of it) {
@@ -1648,7 +1649,8 @@
       const z = mk('span', 'z'); z.style.left = x(0) + '%'; trk.append(z);
       const bar = mk('span', 'bar ' + (d.total ? 'tot' : d.v >= 0 ? 'pos' : 'neg')); bar.style.left = x(Math.min(d.a, d.b)) + '%'; bar.style.width = Math.max(0.3, x(Math.max(d.a, d.b)) - x(Math.min(d.a, d.b))) + '%'; trk.append(bar);
       if (!d.total && parent) { const e = mk('span', 'end'); e.style.left = x(d.b) + '%'; trk.append(e); }
-      row.append(nm, trk, mk('div', 'val' + (d.v < 0 ? ' neg' : ''), fm(d.v)));
+      const vc = mk('div', 'val' + (d.v < 0 ? ' neg' : '')); vc.append(mk('span', '', fm(d.v)));
+      if (showPct && Math.abs(base) > 1e-9) vc.append(mk('small', '', pc(d.pts / base))); row.append(nm, trk, vc);
       const ofp = parent && Math.abs(parent.pts) > 1e-9 ? '<br>' + d3.format('.0%')(d.pts / parent.pts) + ' of ' + esc(parent.label) : '';
       row.addEventListener('mousemove', (ev) => tip(ev, `<b>${esc(d.label)}</b>${d.sub ? '<br>' + esc(d.sub) : ''}<br>${d3.format('+.3f')(d.pts)} points of NAV · ${d3.format('.0%')(d.pts / A.ret.get(f))} of the fund's return · ₹${d3.format(',.2f')(d.cr)} cr${ofp}${d.kids ? '<br><i>Click to ' + (A_OPEN.has(aKey(d.path)) ? 'close' : 'open') + '</i>' : ''}`));
       row.addEventListener('mouseleave', () => tip());
