@@ -57,7 +57,7 @@ Groww vs AMFI NAVs (Nov 2026): 4,884 of 4,893 shared dates identical. AMFI has d
 
 ## Where the return came from (view #attribution)
 
-Strategy-by-strategy attribution since launch for Altiva, Apex, Prism, Infinity, iSIF and qsif: groups, special opportunities split into documented and estimated, every deal, and the trade log behind each number (click any number). Static data: `data/monitor/ref/attr_{meta,strat,deals,log}.csv`, written by `sif_project/scripts/master/export_monitor.py` after the master workbook is rebuilt (it writes to both this repo and the dev copy). `build_site.py` copies them into the site.
+Strategy-by-strategy attribution since launch for Altiva, Apex, Prism, Infinity, iSIF and qsif: groups, special opportunities split into documented and estimated, every deal, and the trade log behind each number. Section 2 is a tree of drawers: a row opens in place (group → strategy → stock or deal → its trades), several can be open at once, and each drawer's bars add up to the row it opened from. Clicking a number in the heatmap or the tables opens the matching drawers. Static data: `data/monitor/ref/attr_{meta,strat,deals,log}.csv`, written by `sif_project/scripts/master/export_monitor.py` after the master workbook is rebuilt (it writes to both this repo and the dev copy). `build_site.py` copies them into the site.
 
 ## Files
 

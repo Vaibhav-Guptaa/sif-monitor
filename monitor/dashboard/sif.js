@@ -1541,11 +1541,17 @@
     tipEl.innerHTML = html; tipEl.style.display = 'block'; const w = tipEl.offsetWidth, h = tipEl.offsetHeight; let x = ev.clientX + 14, y = ev.clientY + 14; if (x + w > innerWidth - 8) x = ev.clientX - w - 14; if (y + h > innerHeight - 8) y = ev.clientY - h - 14; tipEl.style.left = x + 'px'; tipEl.style.top = y + 'px'; }
   const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const aW = (el) => Math.max(320, el.clientWidth || (root && root.clientWidth - 40) || 900);
-  function aGo(fund, path, scroll) { AS.fund = fund; AS.path = path; AS.q = ''; AS.sort = { k: 'nav_pts', d: -1 }; const qi = root && root.querySelector('#a-tq'); if (qi) qi.value = '';
-    // a group with a single strategy opens straight to that strategy
-    const A = aData(); if (A && path.length === 1) { const S = [...new Set(A.strat.filter((r) => r.fund === fund && r.group === path[0]).map((r) => r.strat))]; if (S.length === 1) AS.path = [path[0], S[0]]; }
+  function aGo(fund, path, scroll) {
+    if (fund !== AS.fund) A_OPEN.clear(); AS.fund = fund; AS.q = ''; AS.sort = { k: 'nav_pts', d: -1 }; const qi = root && root.querySelector('#a-tq'); if (qi) qi.value = '';
+    // open every drawer on the way down to the target row
+    const L = aLog(), F = L ? L.filter((r) => r.fund === fund) : []; let row = [];
+    if (path.length) { const [g, s, it] = path, one = aStrats(F, g).length === 1; A_OPEN.add(aKey([g])); row = [g];
+      if (s && one && !it) path = [g];
+      if (s && !one) { A_OPEN.add(aKey([g, s])); row = [g, s]; }
+      if (s && it) { const o = aItems(F, g, s); if (!o.head.some((n) => n.label === it)) A_OPEN.add(aKey([g, s, A_MORE])); A_OPEN.add(aKey([g, s, it])); row = [g, s, it]; } }
+    AS.path = path;
     for (const n of ['aFundSeg', 'aCrumb', 'aDrill', 'aMonTitle', 'aMonthly', 'aTrTitle', 'aTrades']) dash.draw(n);
-    if (scroll) { const h = root.querySelector(scroll); if (h) h.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }
+    if (scroll && root) { const k = aKey(row), r = [...root.querySelectorAll('.a-tree .a-row[data-key]')].find((e) => e.dataset.key === k) || root.querySelector('#a-drill-h'); if (r) r.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }
   function aSel() { const L = aLog(); if (!L) return null; const [g, s, it] = AS.path; return L.filter((r) => r.fund === AS.fund && (!g || r.group === g) && (!s || r.strat === s) && (!it || r.item === it)); }
   dash.draw('aNote', (el) => {
     const A = aData(); if (!A) { failNote(el, 'loading'); return; }
@@ -1570,7 +1576,7 @@
         gg.append('rect').attr('x', x + 1).attr('y', y + 1).attr('width', cw - 2).attr('height', rh - 2).attr('rx', 4).attr('fill', c).attr('stroke', tot ? '#c9d1dc' : 'none');
         gg.append('text').attr('class', 'a-val').attr('x', x + cw / 2).attr('y', y + rh / 2 + 4).attr('text-anchor', 'middle').style('fill', tot ? '#111827' : ink(c)).style('font-weight', tot ? 600 : 500).text(has ? aFmt[AS.unit](v) : '–');
         if (has) gg.on('mousemove', (ev) => tip(ev, `<b>${esc(f)} · ${esc(tot ? 'whole fund' : g)}</b><br>${d3.format('+.2f')(pts)} points of NAV · ${d3.format('.0%')(sh)} of the fund's return · ₹${d3.format(',.1f')(cr)} cr<br><i>Click to open</i>`)).on('mouseleave', () => tip())
-          .on('click', () => { tip(); aGo(f, tot ? [] : [g], '#a-drill-h'); });
+          .on('click', () => { tip(); aGo(f, tot ? [] : [g], true); });
       });
     });
     el.replaceChildren(svg.node());
@@ -1580,70 +1586,115 @@
     const A = aData(); if (!A) return; if (!AS.fund) AS.fund = A.FU[0];
     el.replaceChildren(...A.FU.map((f) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = f; b.className = f === AS.fund ? 'on' : ''; b.setAttribute('aria-pressed', f === AS.fund ? 'true' : 'false'); b.onclick = () => aGo(f, []); return b; }));
   });
+  // ---- 2. one fund as a tree of drawers: a row opens in place to show its parts; the row itself, its siblings and the fund total stay on screen
+  const A_OPEN = new Set(), A_MORE = '\u0000more', A_TOP = 15;
+  const aKey = (p) => JSON.stringify(p);
+  const aStrats = (F, g) => [...new Set(F.filter((r) => r.group === g).map((r) => r.strat))];
+  const aSumR = (R) => ({ pts: aSum(R, 'nav_pts'), cr: aSum(R, 'pnl_cr'), n: R.length });
+  function aItems(F, g, s) {
+    const S = F.filter((r) => r.group === g && r.strat === s);
+    const by = d3.rollups(S, (R) => ({ ...aSumR(R), nm: R.find((r) => r.name)?.name || '' }), (r) => r.item).map(([k, o]) => ({ k, ...o })).sort((a, b) => Math.abs(b.pts) - Math.abs(a.pts));
+    const node = (o) => ({ path: [g, s, o.k], label: o.k, sub: (o.nm && aNorm(o.nm) !== aNorm(o.k) && !/ call,| put,| future,/.test(o.nm) ? o.nm + ' · ' : '') + o.n + (o.n > 1 ? ' trades' : ' trade'), pts: o.pts, cr: o.cr, kids: 1 });
+    return { head: by.slice(0, A_TOP).sort((a, b) => b.pts - a.pts).map(node), rest: by.slice(A_TOP).sort((a, b) => b.pts - a.pts).map(node), isDeal: !!(S[0] && S[0].deal) };
+  }
+  // children of a row (null for a trades drawer)
+  function aKids(F, A, path) {
+    const [g, s, it] = path;
+    if (!g) return A_GROUPS.map((G) => { const R = F.filter((r) => r.group === G); if (!R.length) return null; const S = aStrats(F, G);
+      const sub = S.length === 1 ? aItems(F, G, S[0]) : null;
+      return { path: [G], label: G, sub: S.length === 1 ? ((n) => n + (sub.isDeal ? ' deal' : ' stock or line') + (n === 1 ? '' : 's'))(sub.head.length + sub.rest.length) : S.length + ' strategies', ...aSumR(R), kids: 1, cls: G === A_DOC ? 'doc' : G === A_EST ? 'est' : '' }; }).filter(Boolean);
+    const list = (o) => { const out = o.head.slice(); if (o.rest.length) out.push({ path: [g, o.s, A_MORE], label: 'All other ' + o.rest.length, sub: 'each smaller than those above; open to list them', pts: d3.sum(o.rest, (d) => d.pts), cr: d3.sum(o.rest, (d) => d.cr), kids: 1 }); return out; };
+    if (path.length === 1) { const S = aStrats(F, g);
+      if (S.length === 1) return list({ ...aItems(F, g, S[0]), s: S[0] });
+      return S.map((x) => { const R = F.filter((r) => r.group === g && r.strat === x), o = aItems(F, g, x); return { path: [g, x], label: x, sub: (A.strat.find((r) => r.strat === x) || {}).meaning || '', ...aSumR(R), kids: 1, n2: o.head.length + o.rest.length }; }).sort((a, b) => b.pts - a.pts); }
+    if (path.length === 2) return list({ ...aItems(F, g, s), s });
+    if (it === A_MORE) return aItems(F, g, s).rest;
+    return null;
+  }
+  const aFocusOf = (p) => (p[2] === A_MORE ? p.slice(0, 2) : p);
+  function aFocus(path) {
+    AS.path = aFocusOf(path); AS.q = ''; AS.sort = { k: 'nav_pts', d: -1 }; const qi = root && root.querySelector('#a-tq'); if (qi) qi.value = '';
+    const k = aKey(path); for (const r of root.querySelectorAll('.a-tree .a-row[data-key]')) r.classList.toggle('focus', r.dataset.key === k);
+    for (const n of ['aCrumb', 'aMonTitle', 'aMonthly', 'aTrTitle', 'aTrades']) dash.draw(n);
+  }
+  function aTradeTable(R) {
+    R = R.slice().sort((a, b) => (a.frm < b.frm ? -1 : a.frm > b.frm ? 1 : b.nav_pts - a.nav_pts));
+    const p4 = d3.format('+.4f'), c2 = d3.format(',.2f'), fd = (d) => (d ? fmtDate(parseDate(d)) : '');
+    const C = [['instrument', 'Instrument', 'l'], ['side', 'Side', 'l'], ['strike', 'Strike', 'n', d3.format(',.2~f')], ['expiry', 'Expiry', 'd'], ['frm', 'From', 'd'], ['to', 'To', 'd'], ['qty', 'Quantity', 'n', d3.format(',.0f')], ['value_cr', 'Value ₹ cr', 'n', c2], ['pnl_cr', 'Profit ₹ cr', 'n', c2], ['nav_pts', 'Points of NAV', 'n', p4], ['trust', 'How we know', 'l'], ['why', 'Note', 'w']];
+    const tbl = document.createElement('table'), tr0 = tbl.createTHead().insertRow(), tb = tbl.createTBody();
+    for (const [, l, c] of C) { const th = document.createElement('th'); th.textContent = l; if (c !== 'n') th.className = 'l'; tr0.append(th); }
+    for (const r of R.slice(0, 300)) { const tr = tb.insertRow(); for (const [k, , c, fm] of C) { const td = tr.insertCell(), v = r[k]; td.className = c === 'd' ? 'l' : c;
+      td.textContent = c === 'n' ? (Number.isFinite(v) ? fm(v) : '') : c === 'd' ? fd(v) : (v || ''); if (c === 'n' && v < 0 && k !== 'strike' && k !== 'qty') td.classList.add('neg'); } }
+    const tot = tb.insertRow(); tot.className = 'tot'; C.forEach(([k, , c], i) => { const td = tot.insertCell(); td.className = c === 'n' ? 'n' : 'l';
+      td.textContent = i === 0 ? 'Total of ' + R.length + (R.length > 1 ? ' trades' : ' trade') : k === 'pnl_cr' ? c2(aSum(R, 'pnl_cr')) : k === 'nav_pts' ? p4(aSum(R, 'nav_pts')) : ''; });
+    const w = document.createElement('div'); w.className = 'sif-tablewrap a-trw'; w.append(tbl);
+    if (R.length > 300) { const n = document.createElement('p'); n.className = 'a-foot'; n.textContent = 'Showing the first 300 of ' + R.length + ' trades; the total covers all. Full list in "The trades" below.'; w.prepend(n); }
+    return w;
+  }
+  // one level of rows: a waterfall on a scale local to this drawer, so the last bar ends at the parent's total
+  function aLevel(host, nodes, depth, F, A, parent) {
+    const f = AS.fund, fm = aFmt[AS.unit];
+    const it = nodes.map((d) => ({ ...d, v: aV(A, f, d.pts, d.cr) }));
+    let run = 0; for (const d of it) { if (d.total) { d.a = 0; d.b = d.v; } else { d.a = run; run += d.v; d.b = run; } }
+    const lo = d3.min(it, (d) => Math.min(d.a, d.b, 0)), hi = d3.max(it, (d) => Math.max(d.a, d.b, 0));
+    const x = d3.scaleLinear().domain([lo, hi === lo ? lo + 1 : hi]).nice().range([0, 100]);
+    const mk = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
+    const ax = mk('div', 'a-row a-ax'), axT = mk('div', 'trk'); ax.append(mk('div', 'nm'), axT, mk('div', 'val'));
+    for (const t of x.ticks(5)) { const s = mk('span', '', AS.unit === 'share' ? d3.format('.0%')(t) : d3.format('~g')(t)); s.style.left = x(t) + '%'; axT.append(s); }
+    host.append(ax);
+    for (const d of it) {
+      const row = mk('div', 'a-row' + (d.total ? ' tot' : '') + (d.cls ? ' ' + d.cls : '')), nm = mk('div', 'nm'), tx = mk('div', 't'), trk = mk('div', 'trk');
+      nm.append(mk('span', 'chev', d.kids ? '▶' : '')); tx.append(mk('b', '', d.label)); if (d.sub) tx.append(mk('small', '', d.sub)); nm.append(tx);
+      const z = mk('span', 'z'); z.style.left = x(0) + '%'; trk.append(z);
+      const bar = mk('span', 'bar ' + (d.total ? 'tot' : d.v >= 0 ? 'pos' : 'neg')); bar.style.left = x(Math.min(d.a, d.b)) + '%'; bar.style.width = Math.max(0.3, x(Math.max(d.a, d.b)) - x(Math.min(d.a, d.b))) + '%'; trk.append(bar);
+      if (!d.total && parent) { const e = mk('span', 'end'); e.style.left = x(d.b) + '%'; trk.append(e); }
+      row.append(nm, trk, mk('div', 'val' + (d.v < 0 ? ' neg' : ''), fm(d.v)));
+      const ofp = parent && Math.abs(parent.pts) > 1e-9 ? '<br>' + d3.format('.0%')(d.pts / parent.pts) + ' of ' + esc(parent.label) : '';
+      row.addEventListener('mousemove', (ev) => tip(ev, `<b>${esc(d.label)}</b>${d.sub ? '<br>' + esc(d.sub) : ''}<br>${d3.format('+.3f')(d.pts)} points of NAV · ${d3.format('.0%')(d.pts / A.ret.get(f))} of the fund's return · ₹${d3.format(',.2f')(d.cr)} cr${ofp}${d.kids ? '<br><i>Click to ' + (A_OPEN.has(aKey(d.path)) ? 'close' : 'open') + '</i>' : ''}`));
+      row.addEventListener('mouseleave', () => tip());
+      host.append(row);
+      if (!d.kids) continue;
+      const key = aKey(d.path); row.dataset.key = key; row.tabIndex = 0; row.setAttribute('role', 'button');
+      const kind = d.path.length === 3 && d.path[2] !== A_MORE ? 'k-tr' : d.path.length === 1 && aStrats(F, d.path[0]).length > 1 ? 'k-st' : 'k-it';
+      row.classList.add(kind); const dr = mk('div', 'a-dr ' + kind), inn = mk('div', 'a-in'), box = mk('div', 'a-box'); inn.append(box); dr.append(inn); host.append(dr);
+      const fill = () => { if (box.childElementCount) return; const K = aKids(F, A, d.path);
+        if (K) aLevel(box, K, depth + 1, F, A, d);
+        else { const R = F.filter((r) => r.group === d.path[0] && r.strat === d.path[1] && r.item === d.path[2]); box.append(aTradeTable(R)); } };
+      const set = (open, anim) => { row.classList.toggle('on', open); row.setAttribute('aria-expanded', open ? 'true' : 'false');
+        // animate, then pin the end state (guards against a browser that pauses the transition)
+        if (!anim) { dr.classList.add('done'); dr.classList.toggle('open', open); return; }
+        dr.classList.remove('done'); void dr.offsetHeight; dr.classList.toggle('open', open); clearTimeout(dr._t); dr._t = setTimeout(() => dr.classList.add('done'), 380); };
+      const toggle = () => { tip(); const open = !A_OPEN.has(key);
+        if (open) { A_OPEN.add(key); fill(); set(true, 1); aFocus(d.path); }
+        else { A_OPEN.delete(key); set(false, 1); aFocus(d.path.length > 1 ? d.path.slice(0, -1) : []); } };
+      row.addEventListener('click', toggle); row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+      if (A_OPEN.has(key)) { fill(); set(true); } else set(false);
+      if (aKey(AS.path) === key) row.classList.add('focus');
+    }
+    if (parent) { const p = mk('p', 'a-foot', 'These add up to ' + fm(aV(A, f, parent.pts, parent.cr)) + ', the "' + parent.label + '" row above.'); host.append(p); }
+  }
   dash.draw('aCrumb', (el) => {
     const A = aData(); if (!A) return; if (!AS.fund) AS.fund = A.FU[0];
-    const parts = [[AS.fund + ': all strategies', []], ...AS.path.map((p, i) => [p, AS.path.slice(0, i + 1)])];
-    // skip the group crumb when it only holds one strategy of the same name
-    const out = [];
-    parts.forEach(([l, pth], i) => { if (i === 1 && AS.path.length > 1 && AS.path[1] === AS.path[0]) return; if (out.length) { const s = document.createElement('span'); s.className = 'sep'; s.textContent = '›'; out.push(s); }
-      const b = document.createElement('button'); b.type = 'button'; b.textContent = l; if (i === parts.length - 1) b.setAttribute('aria-current', 'page'); else b.onclick = () => aGo(AS.fund, pth); out.push(b); });
+    const mk = (t, fn, cur) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; if (cur) b.setAttribute('aria-current', 'true'); else if (fn) b.onclick = fn; return b; };
+    const lab = document.createElement('span'); lab.className = 'sep'; lab.textContent = 'Selected (sets the monthly chart and the trades below):';
+    const out = [lab]; const P = AS.path;
+    const parts = [[AS.fund + ', whole fund', []], ...P.map((p, i) => [p, P.slice(0, i + 1)])].filter(([l], i) => !(i === 2 && l === P[0]));
+    parts.forEach(([l, pth], i) => { if (i) { const s = document.createElement('span'); s.className = 'sep'; s.textContent = '›'; out.push(s); } out.push(mk(l, () => aFocus(pth), i === parts.length - 1)); });
+    const sp = document.createElement('span'); sp.style.flex = '1'; out.push(sp);
+    out.push(mk('Open all groups', () => { const L = aLog(); for (const G of A_GROUPS) if (L.some((r) => r.fund === AS.fund && r.group === G)) A_OPEN.add(aKey([G])); dash.draw('aDrill'); }));
+    out.push(mk('Close all', () => { A_OPEN.clear(); dash.draw('aDrill'); aFocus([]); }));
     el.replaceChildren(...out);
   });
-  // horizontal bars: waterfall (cumulative) or ranked (from zero). items: {label, sub, pts, cr, click, tipx}
-  function aBars(el, items, opt) {
-    const A = aData(), f = AS.fund, W = aW(el), lw = Math.min(300, W * 0.36), vw = 74, rh = 40, top = 22;
-    const it = items.map((d) => ({ ...d, v: aV(A, f, d.pts, d.cr) }));
-    let run = 0; for (const d of it) { if (d.total) { d.a = 0; d.b = d.v; } else if (opt.water) { d.a = run; run += d.v; d.b = run; } else { d.a = 0; d.b = d.v; } }
-    const lo = d3.min(it, (d) => Math.min(d.a, d.b, 0)), hi = d3.max(it, (d) => Math.max(d.a, d.b, 0));
-    const x = d3.scaleLinear().domain([lo, hi === lo ? lo + 1 : hi]).nice().range([lw + 8, W - vw]);
-    const H = top + rh * it.length + 8;
-    const svg = d3.create('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img').attr('aria-label', opt.aria);
-    const ax = x.ticks(Math.max(3, Math.floor((W - lw) / 110)));
-    ax.forEach((t) => { svg.append('line').attr('x1', x(t)).attr('x2', x(t)).attr('y1', top - 4).attr('y2', H - 6).attr('stroke', t === 0 ? '#9aa4b2' : '#edf0f5').attr('stroke-width', 1);
-      svg.append('text').attr('class', 'a-sub').attr('x', x(t)).attr('y', 12).attr('text-anchor', 'middle').text(AS.unit === 'share' ? d3.format('.0%')(t) : d3.format('~g')(t)); });
-    it.forEach((d, i) => {
-      const y = top + rh * i, g = svg.append('g');
-      const x0 = x(Math.min(d.a, d.b)), x1 = x(Math.max(d.a, d.b)), c = d.total ? A_TOT : d.v >= 0 ? A_POS : A_NEG;
-      g.append('rect').attr('class', 'a-hit' + (d.click ? '' : ' nod')).attr('x', 0).attr('y', y).attr('width', W).attr('height', rh);
-      g.append('text').attr('class', 'a-lbl').attr('x', 0).attr('y', y + rh / 2 + (d.sub ? -3 : 4)).style('font-weight', d.total ? 600 : 400).text(d.label.length > 44 ? d.label.slice(0, 43) + '…' : d.label);
-      if (d.sub) g.append('text').attr('class', 'a-sub').attr('x', 0).attr('y', y + rh / 2 + 12).text(d.sub.length > 50 ? d.sub.slice(0, 49) + '…' : d.sub);
-      g.append('rect').attr('x', x0).attr('y', y + 9).attr('width', Math.max(1.5, x1 - x0)).attr('height', rh - 18).attr('rx', 3).attr('fill', c).style('pointer-events', 'none');
-      if (opt.water && !d.total && i < it.length - 1) g.append('line').attr('x1', x(d.b)).attr('x2', x(d.b)).attr('y1', y + rh - 9).attr('y2', y + rh + 9).attr('stroke', '#9aa4b2').attr('stroke-dasharray', '2,2').style('pointer-events', 'none');
-      const vx = d.v >= 0 || d.total ? Math.max(x1, x(0)) + 6 : x0 - 6;
-      g.append('text').attr('class', 'a-val').attr('x', d.v >= 0 || d.total ? vx : x0 - 6).attr('y', y + rh / 2 + 4).attr('text-anchor', d.v >= 0 || d.total ? 'start' : 'end').style('font-weight', d.total ? 600 : 500).style('pointer-events', 'none').text(aFmt[AS.unit](d.v));
-      if (d.click) g.style('cursor', 'pointer').on('click', () => { tip(); d.click(); });
-      g.on('mousemove', (ev) => tip(ev, `<b>${esc(d.label)}</b>${d.sub ? '<br>' + esc(d.sub) : ''}<br>${d3.format('+.3f')(d.pts)} points of NAV · ${d3.format('.0%')(d.pts / A.ret.get(f))} of the fund's return · ₹${d3.format(',.2f')(d.cr)} cr${d.tipx ? '<br>' + d.tipx : ''}${d.click ? '<br><i>' + (d.hint || 'Click to open') + '</i>' : ''}`)).on('mouseleave', () => tip());
-    });
-    const cap = document.createElement('p'); cap.className = 'note'; cap.textContent = opt.caption;
-    el.replaceChildren(cap, svg.node());
-  }
   dash.draw('aDrill', (el) => {
     const A = aData(), L = aLog(); if (!A || !L) { failNote(el, 'loading'); return; }
     if (!AS.fund) AS.fund = A.FU[0];
-    const f = AS.fund, [g, s, item] = AS.path, F = L.filter((r) => r.fund === f), sum = (R) => ({ pts: aSum(R, 'nav_pts'), cr: aSum(R, 'pnl_cr') });
-    if (!g) {
-      const it = A_GROUPS.map((G) => ({ G, R: F.filter((r) => r.group === G) })).filter((o) => o.R.length).map(({ G, R }) => ({ label: G, sub: [...new Set(R.map((r) => r.strat))].length + ' strateg' + ([...new Set(R.map((r) => r.strat))].length === 1 ? 'y' : 'ies'), ...sum(R), click: () => aGo(f, [G]) }));
-      it.push({ label: "Fund's NAV return", ...sum(F), total: 1 });
-      aBars(el, it, { water: 1, aria: f + ' return by group', caption: 'How ' + f + "'s return was built, group by group (" + aUnitName() + '). Each bar starts where the one above ended; the grey bar is the total. Click a group.' });
-    } else if (!s) {
-      const G = F.filter((r) => r.group === g), S = [...new Set(G.map((r) => r.strat))];
-      const it = S.map((x) => { const R = G.filter((r) => r.strat === x), m = (A.strat.find((r) => r.strat === x) || {}).meaning || ''; return { label: x, sub: m, ...sum(R), click: () => aGo(f, [g, x]) }; }).sort((a, b) => b.pts - a.pts);
-      it.push({ label: 'Total: ' + g, ...sum(G), total: 1 });
-      aBars(el, it, { water: 1, aria: g + ' by strategy', caption: g + ': strategy by strategy (' + aUnitName() + '). Click a strategy to see its stocks or deals.' });
-    } else if (!item) {
-      const S = F.filter((r) => r.group === g && r.strat === s), by = d3.rollups(S, (R) => ({ ...sum(R), n: R.length, nm: R.find((r) => r.name)?.name || '', sym: R[0].symbol || '' }), (r) => r.item).map(([k, o]) => ({ k, ...o })).sort((a, b) => Math.abs(b.pts) - Math.abs(a.pts));
-      const TOP = 18, head = by.slice(0, TOP).sort((a, b) => b.pts - a.pts), rest = by.slice(TOP);
-      const it = head.map((o) => ({ label: o.k, sub: (o.nm && aNorm(o.nm) !== aNorm(o.k) && !/ call,| put,| future,/.test(o.nm) ? o.nm + ' · ' : '') + o.n + ' row' + (o.n > 1 ? 's' : ''), pts: o.pts, cr: o.cr, click: () => aGo(f, [g, s, o.k], '#a-trades-h'), hint: 'Click to see its trades' }));
-      if (rest.length) it.push({ label: 'All other ' + rest.length, sub: 'each smaller than those above; see them in the trades table', pts: d3.sum(rest, (o) => o.pts), cr: d3.sum(rest, (o) => o.cr) });
-      it.push({ label: 'Total: ' + s, ...sum(S), total: 1 });
-      aBars(el, it, { water: 0, aria: s + ' by stock or deal', caption: s + ': ' + (by.length > TOP ? 'the ' + TOP + ' largest of ' + by.length : 'all ' + by.length) + ' ' + (S[0] && S[0].deal ? 'deals' : 'stocks or lines') + ', largest gain first (' + aUnitName() + '). Click one to see its trades.' });
-    } else {
-      const R = F.filter((r) => r.group === g && r.strat === s && r.item === item).sort((a, b) => (a.frm < b.frm ? -1 : 1));
-      const fd = (d) => (d ? fmtDate(parseDate(d)) : '');
-      const it = R.slice(0, 40).map((r) => ({ label: [r.instrument, r.side, Number.isFinite(r.strike) ? d3.format(',.2~f')(r.strike) : ''].filter(Boolean).join(' · '), sub: fd(r.frm) + ' → ' + fd(r.to) + (r.trust ? ' · ' + r.trust : ''), pts: r.nav_pts, cr: r.pnl_cr, tipx: esc(r.name || '') + (r.why ? '<br>' + esc(r.why) : '') }));
-      it.push({ label: 'Total: ' + item, pts: aSum(R, 'nav_pts'), cr: aSum(R, 'pnl_cr'), total: 1 });
-      aBars(el, it, { water: 1, aria: item + ' trades', caption: item + ': every position, period by period' + (R.length > 40 ? ' (first 40 of ' + R.length + ')' : '') + ', running total (' + aUnitName() + '). Full detail in the table below.' });
-    }
+    const f = AS.fund, F = L.filter((r) => r.fund === f);
+    const tree = document.createElement('div'); tree.className = 'a-tree'; tree.setAttribute('aria-label', f + ': return by group, strategy, stock or deal, and trade');
+    const nodes = aKids(F, A, []); nodes.push({ label: "Fund's NAV return (official AMFI)", ...aSumR(F), total: 1 });
+    aLevel(tree, nodes, 0, F, A, null);
+    const cap = document.createElement('p'); cap.className = 'note';
+    cap.textContent = 'How ' + f + "'s return was built (" + aUnitName() + '). Each bar starts where the one above ended, so the bars add up to the grey total. Click a row to open it in place; open as many as you like, click again to close. Inside each drawer the bars add up to the row it opened from. The last level shows the actual trades.';
+    el.replaceChildren(cap, tree);
   });
   // ---- month by month for the current selection: bars per month, line = running total (same axis)
   dash.draw('aMonTitle', (el) => { el.textContent = 'Month by month: ' + (AS.path.length ? AS.path[AS.path.length - 1] : AS.fund + ', whole fund') + ' (bars = each month, line = running total)'; });
@@ -1755,7 +1806,7 @@
     const u = ev.target.closest('button[data-aunit]');
     if (u) { AS.unit = u.dataset.aunit; for (const x of root.querySelectorAll('#a-unit button')) { x.classList.toggle('on', x === u); x.setAttribute('aria-pressed', x === u ? 'true' : 'false'); } for (const n of ['aHeat', 'aDrill', 'aMonthly', 'aSpecial', 'aGroups', 'aStrats']) dash.draw(n); return; }
     const p = ev.target.closest('button.pick[data-afund]'); if (!p) return;
-    const pth = JSON.parse(p.dataset.apath || '[]'); aGo(p.dataset.afund, pth, pth.length >= 3 ? '#a-trades-h' : '#a-drill-h');
+    const pth = JSON.parse(p.dataset.apath || '[]'); aGo(p.dataset.afund, pth, true);
   });
   if (root) {
     const on = (id, ev, fn) => { const e = root.querySelector(id); if (e) e.addEventListener(ev, fn); };
