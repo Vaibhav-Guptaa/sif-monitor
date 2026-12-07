@@ -1527,7 +1527,10 @@
   function aLog() {
     const d = rows('attr_log'); if (!d) return null;
     if (cache.has(d)) return cache.get(d);
-    const out = d.map((r) => ({ ...r, strike: num(r.strike), qty: num(r.qty), value_cr: num(r.value_cr), pnl_cr: num(r.pnl_cr), nav_pts: num(r.nav_pts), item: r.deal || r.symbol || r.name || '(unnamed)', mon: (r.to || '').slice(0, 7) }));
+    // bond and cash buckets carry the month's holding count in their name ("AAA (13 lines)"): strip it so each bucket is one row, keep the count
+    const LN = /\s*\((\d+) lines?\)\s*$/;
+    const out = d.map((r) => { const m = LN.exec(r.name || ''), name = m ? r.name.replace(LN, '') : r.name;
+      return { ...r, name, lines: m ? +m[1] : NaN, strike: num(r.strike), qty: num(r.qty), value_cr: num(r.value_cr), pnl_cr: num(r.pnl_cr), nav_pts: num(r.nav_pts), item: r.deal || r.symbol || name || '(unnamed)', mon: (r.to || '').slice(0, 7) }; });
     cache.set(d, out); return out;
   }
   const aFmt = { pts: d3.format('+.2f'), share: d3.format('+.0%'), cr: d3.format('+,.1f') };
@@ -1618,17 +1621,17 @@
     for (const n of ['aCrumb', 'aMonTitle', 'aMonthly', 'aTrTitle', 'aTrades']) dash.draw(n);
   }
   function aTradeTable(R) {
-    R = R.slice().sort((a, b) => (a.frm < b.frm ? -1 : a.frm > b.frm ? 1 : b.nav_pts - a.nav_pts));
+    R = R.slice().sort((a, b) => (a.to > b.to ? -1 : a.to < b.to ? 1 : a.frm > b.frm ? -1 : a.frm < b.frm ? 1 : b.nav_pts - a.nav_pts));
     const p4 = d3.format('+.4f'), c2 = d3.format(',.2f'), fd = (d) => (d ? fmtDate(parseDate(d)) : '');
     const C = [['instrument', 'Instrument', 'l'], ['side', 'Side', 'l'], ['strike', 'Strike', 'n', d3.format(',.2~f')], ['expiry', 'Expiry', 'd'], ['frm', 'From', 'd'], ['to', 'To', 'd'], ['qty', 'Quantity', 'n', d3.format(',.0f')], ['value_cr', 'Value ₹ cr', 'n', c2], ['pnl_cr', 'Profit ₹ cr', 'n', c2], ['nav_pts', 'Points of NAV', 'n', p4], ['trust', 'How we know', 'l'], ['why', 'Note', 'w']];
     const tbl = document.createElement('table'), tr0 = tbl.createTHead().insertRow(), tb = tbl.createTBody();
     for (const [, l, c] of C) { const th = document.createElement('th'); th.textContent = l; if (c !== 'n') th.className = 'l'; tr0.append(th); }
     for (const r of R.slice(0, 300)) { const tr = tb.insertRow(); for (const [k, , c, fm] of C) { const td = tr.insertCell(), v = r[k]; td.className = c === 'd' ? 'l' : c;
-      td.textContent = c === 'n' ? (Number.isFinite(v) ? fm(v) : '') : c === 'd' ? fd(v) : (v || ''); if (c === 'n' && v < 0 && k !== 'strike' && k !== 'qty') td.classList.add('neg'); } }
+      td.textContent = c === 'n' ? (Number.isFinite(v) ? fm(v) : '') : c === 'd' ? fd(v) : k === 'instrument' && r.lines ? (v ? v + ' · ' : '') + r.lines + (r.lines > 1 ? ' holdings' : ' holding') : (v || ''); if (c === 'n' && v < 0 && k !== 'strike' && k !== 'qty') td.classList.add('neg'); } }
     const tot = tb.insertRow(); tot.className = 'tot'; C.forEach(([k, , c], i) => { const td = tot.insertCell(); td.className = c === 'n' ? 'n' : 'l';
       td.textContent = i === 0 ? 'Total of ' + R.length + (R.length > 1 ? ' trades' : ' trade') : k === 'pnl_cr' ? c2(aSum(R, 'pnl_cr')) : k === 'nav_pts' ? p4(aSum(R, 'nav_pts')) : ''; });
     const w = document.createElement('div'); w.className = 'sif-tablewrap a-trw'; w.append(tbl);
-    if (R.length > 300) { const n = document.createElement('p'); n.className = 'a-foot'; n.textContent = 'Showing the first 300 of ' + R.length + ' trades; the total covers all. Full list in "The trades" below.'; w.prepend(n); }
+    { const n = document.createElement('p'); n.className = 'a-foot'; n.textContent = (R.length > 300 ? 'Showing the latest 300 of ' + R.length + ' trades; the total covers all. Full list in "The trades" below.' : R.length + (R.length > 1 ? ' trades' : ' trade')) + ', latest first.'; w.prepend(n); }
     return w;
   }
   // one level of rows: a waterfall on a scale local to this drawer, so the last bar ends at the parent's total
