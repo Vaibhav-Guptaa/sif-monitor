@@ -1510,10 +1510,12 @@
     el.replaceChildren(cnt, tbl);
   });
   // ---------- Where the return came from (view #attribution): static export of the master attribution workbook ----------
-  const AS = { unit: 'pts', dfund: 'all', dkind: 'all', tfund: '', tstrat: 'all', deal: '', q: '', sort: { k: 'nav_pts', d: -1 } };
+  // Drill path: fund > group > strategy > item (stock, deal or line) > its trades. Charts: heatmap (all funds), waterfall / ranked bars (one fund), monthly bars.
+  const AS = { unit: 'pts', dfund: 'all', dkind: 'all', fund: '', path: [], q: '', sort: { k: 'nav_pts', d: -1 } };
   const A_DOC = 'Special Opportunity (documented)', A_EST = 'Special Opportunity (estimated)';
   const A_KINDS = ['IPO: anchor', 'IPO: non-anchor', 'QIP', 'Partly-paid shares', 'Merger trades', 'Demerger trades', 'Buybacks'];
   const A_GROUPS = [A_DOC, A_EST, 'Writing options on shares', 'Shares held without options', 'Market hedge', 'Interest and arbitrage income', 'Share trades between month-ends', 'Cannot be seen'];
+  const A_POS = '#257de0', A_NEG = '#ec4647', A_TOT = '#5b6474', A_MID = '#efefef';
   const aNum = (d, keep) => d.map((r) => { const o = { ...r }; for (const k of Object.keys(r)) if (!keep.includes(k)) o[k] = num(r[k]); return o; });
   function aData() {
     const m = rows('attr_meta'), s = rows('attr_strat'), dl = rows('attr_deals'); if (!m || !s || !dl) return null;
@@ -1525,74 +1527,217 @@
   function aLog() {
     const d = rows('attr_log'); if (!d) return null;
     if (cache.has(d)) return cache.get(d);
-    const out = d.map((r) => ({ ...r, strike: num(r.strike), qty: num(r.qty), value_cr: num(r.value_cr), pnl_cr: num(r.pnl_cr), nav_pts: num(r.nav_pts) }));
+    const out = d.map((r) => ({ ...r, strike: num(r.strike), qty: num(r.qty), value_cr: num(r.value_cr), pnl_cr: num(r.pnl_cr), nav_pts: num(r.nav_pts), item: r.deal || r.symbol || r.name || '(unnamed)', mon: (r.to || '').slice(0, 7) }));
     cache.set(d, out); return out;
   }
-  const aFmt = { pts: d3.format('.2f'), share: d3.format('.0%'), cr: d3.format(',.1f') };
-  function aVal(A, f, pts, cr) { return AS.unit === 'cr' ? cr : AS.unit === 'share' ? pts / A.ret.get(f) : pts; }
+  const aFmt = { pts: d3.format('+.2f'), share: d3.format('+.0%'), cr: d3.format('+,.1f') };
+  const aUnitName = () => ({ pts: 'points of NAV', share: "of the fund's return", cr: '₹ crore' }[AS.unit]);
+  const aV = (A, f, pts, cr) => (AS.unit === 'cr' ? cr : AS.unit === 'share' ? pts / A.ret.get(f) : pts);
+  const aSum = (R, k) => d3.sum(R, (r) => r[k]);
+  const aNorm = (t) => String(t || '').toLowerCase().replace(/\b(ltd|limited)\b|[^a-z0-9]/g, '');
+  // tooltip
+  let tipEl = null;
+  function tip(ev, html) { if (!tipEl) { tipEl = document.createElement('div'); tipEl.className = 'a-tip'; document.body.append(tipEl); } if (!html) { tipEl.style.display = 'none'; return; }
+    tipEl.innerHTML = html; tipEl.style.display = 'block'; const w = tipEl.offsetWidth, h = tipEl.offsetHeight; let x = ev.clientX + 14, y = ev.clientY + 14; if (x + w > innerWidth - 8) x = ev.clientX - w - 14; if (y + h > innerHeight - 8) y = ev.clientY - h - 14; tipEl.style.left = x + 'px'; tipEl.style.top = y + 'px'; }
+  const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const aW = (el) => Math.max(320, el.clientWidth || (root && root.clientWidth - 40) || 900);
+  function aGo(fund, path, scroll) { AS.fund = fund; AS.path = path; AS.q = ''; AS.sort = { k: 'nav_pts', d: -1 }; const qi = root && root.querySelector('#a-tq'); if (qi) qi.value = '';
+    // a group with a single strategy opens straight to that strategy
+    const A = aData(); if (A && path.length === 1) { const S = [...new Set(A.strat.filter((r) => r.fund === fund && r.group === path[0]).map((r) => r.strat))]; if (S.length === 1) AS.path = [path[0], S[0]]; }
+    for (const n of ['aFundSeg', 'aCrumb', 'aDrill', 'aMonTitle', 'aMonthly', 'aTrTitle', 'aTrades']) dash.draw(n);
+    if (scroll) { const h = root.querySelector(scroll); if (h) h.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }
+  function aSel() { const L = aLog(); if (!L) return null; const [g, s, it] = AS.path; return L.filter((r) => r.fund === AS.fund && (!g || r.group === g) && (!s || r.strat === s) && (!it || r.item === it)); }
+  dash.draw('aNote', (el) => {
+    const A = aData(); if (!A) { failNote(el, 'loading'); return; }
+    el.textContent = 'Each fund from its first NAV to ' + fmtDate(parseDate(A.meta[0].last)) + ': ' + A.meta.map((r) => r.fund + ' from ' + fmtDate(parseDate(r.first)) + ' (' + d3.format('.2f')(r.ret) + '% return, ' + r.files + ' portfolio files)').join('; ') + '. Special opportunities are split in two: documented (an exchange filing or a portfolio file proves the deal) and estimated (no filing shows the shares; NAV rose on days IPOs listed well, after removing everything the holdings explain).';
+  });
+  // ---- 1. heatmap: groups x funds, colour = share of the fund's return (diverging blue/red, grey midpoint)
+  dash.draw('aHeat', (el) => {
+    const A = aData(); if (!A) { failNote(el, 'loading'); return; }
+    const W = aW(el), lw = Math.min(250, W * 0.34), cw = (W - lw) / A.FU.length, rh = 34, top = 26, H = top + rh * (A_GROUPS.length + 1) + 4;
+    const col = (sh) => { const t = Math.min(1, Math.abs(sh) / 0.5); return d3.interpolateLab(A_MID, sh >= 0 ? A_POS : A_NEG)(t); };
+    const ink = (c) => (d3.lab(c).l < 62 ? '#ffffff' : '#111827');
+    const svg = d3.create('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img').attr('aria-label', 'Return by group of strategies for each fund');
+    A.FU.forEach((f, j) => svg.append('text').attr('class', 'a-lbl').attr('x', lw + cw * j + cw / 2).attr('y', 16).attr('text-anchor', 'middle').style('font-weight', 600).text(f));
+    const rowsG = [...A_GROUPS, 'TOTAL'];
+    rowsG.forEach((g, i) => {
+      const y = top + rh * i, tot = g === 'TOTAL';
+      svg.append('text').attr('class', 'a-lbl').attr('x', 0).attr('y', y + rh / 2 + 4).style('font-weight', tot ? 600 : 400).text(tot ? (AS.unit === 'cr' ? 'Total profit' : "Fund's NAV return (AMFI)") : g);
+      A.FU.forEach((f, j) => {
+        const R = A.strat.filter((r) => r.fund === f && (tot || r.group === g)); const pts = aSum(R, 'pts'), cr = aSum(R, 'cr'), sh = pts / A.ret.get(f), v = aV(A, f, pts, cr), has = R.length > 0;
+        const x = lw + cw * j, c = tot ? '#ffffff' : has ? col(sh) : '#fafafa';
+        const gg = svg.append('g').style('cursor', has ? 'pointer' : 'default');
+        gg.append('rect').attr('x', x + 1).attr('y', y + 1).attr('width', cw - 2).attr('height', rh - 2).attr('rx', 4).attr('fill', c).attr('stroke', tot ? '#c9d1dc' : 'none');
+        gg.append('text').attr('class', 'a-val').attr('x', x + cw / 2).attr('y', y + rh / 2 + 4).attr('text-anchor', 'middle').style('fill', tot ? '#111827' : ink(c)).style('font-weight', tot ? 600 : 500).text(has ? aFmt[AS.unit](v) : '–');
+        if (has) gg.on('mousemove', (ev) => tip(ev, `<b>${esc(f)} · ${esc(tot ? 'whole fund' : g)}</b><br>${d3.format('+.2f')(pts)} points of NAV · ${d3.format('.0%')(sh)} of the fund's return · ₹${d3.format(',.1f')(cr)} cr<br><i>Click to open</i>`)).on('mouseleave', () => tip())
+          .on('click', () => { tip(); aGo(f, tot ? [] : [g], '#a-drill-h'); });
+      });
+    });
+    el.replaceChildren(svg.node());
+  });
+  // ---- 2. fund buttons, breadcrumb
+  dash.draw('aFundSeg', (el) => {
+    const A = aData(); if (!A) return; if (!AS.fund) AS.fund = A.FU[0];
+    el.replaceChildren(...A.FU.map((f) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = f; b.className = f === AS.fund ? 'on' : ''; b.setAttribute('aria-pressed', f === AS.fund ? 'true' : 'false'); b.onclick = () => aGo(f, []); return b; }));
+  });
+  dash.draw('aCrumb', (el) => {
+    const A = aData(); if (!A) return; if (!AS.fund) AS.fund = A.FU[0];
+    const parts = [[AS.fund + ': all strategies', []], ...AS.path.map((p, i) => [p, AS.path.slice(0, i + 1)])];
+    // skip the group crumb when it only holds one strategy of the same name
+    const out = [];
+    parts.forEach(([l, pth], i) => { if (i === 1 && AS.path.length > 1 && AS.path[1] === AS.path[0]) return; if (out.length) { const s = document.createElement('span'); s.className = 'sep'; s.textContent = '›'; out.push(s); }
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = l; if (i === parts.length - 1) b.setAttribute('aria-current', 'page'); else b.onclick = () => aGo(AS.fund, pth); out.push(b); });
+    el.replaceChildren(...out);
+  });
+  // horizontal bars: waterfall (cumulative) or ranked (from zero). items: {label, sub, pts, cr, click, tipx}
+  function aBars(el, items, opt) {
+    const A = aData(), f = AS.fund, W = aW(el), lw = Math.min(300, W * 0.36), vw = 74, rh = 40, top = 22;
+    const it = items.map((d) => ({ ...d, v: aV(A, f, d.pts, d.cr) }));
+    let run = 0; for (const d of it) { if (d.total) { d.a = 0; d.b = d.v; } else if (opt.water) { d.a = run; run += d.v; d.b = run; } else { d.a = 0; d.b = d.v; } }
+    const lo = d3.min(it, (d) => Math.min(d.a, d.b, 0)), hi = d3.max(it, (d) => Math.max(d.a, d.b, 0));
+    const x = d3.scaleLinear().domain([lo, hi === lo ? lo + 1 : hi]).nice().range([lw + 8, W - vw]);
+    const H = top + rh * it.length + 8;
+    const svg = d3.create('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img').attr('aria-label', opt.aria);
+    const ax = x.ticks(Math.max(3, Math.floor((W - lw) / 110)));
+    ax.forEach((t) => { svg.append('line').attr('x1', x(t)).attr('x2', x(t)).attr('y1', top - 4).attr('y2', H - 6).attr('stroke', t === 0 ? '#9aa4b2' : '#edf0f5').attr('stroke-width', 1);
+      svg.append('text').attr('class', 'a-sub').attr('x', x(t)).attr('y', 12).attr('text-anchor', 'middle').text(AS.unit === 'share' ? d3.format('.0%')(t) : d3.format('~g')(t)); });
+    it.forEach((d, i) => {
+      const y = top + rh * i, g = svg.append('g');
+      const x0 = x(Math.min(d.a, d.b)), x1 = x(Math.max(d.a, d.b)), c = d.total ? A_TOT : d.v >= 0 ? A_POS : A_NEG;
+      g.append('rect').attr('class', 'a-hit' + (d.click ? '' : ' nod')).attr('x', 0).attr('y', y).attr('width', W).attr('height', rh);
+      g.append('text').attr('class', 'a-lbl').attr('x', 0).attr('y', y + rh / 2 + (d.sub ? -3 : 4)).style('font-weight', d.total ? 600 : 400).text(d.label.length > 44 ? d.label.slice(0, 43) + '…' : d.label);
+      if (d.sub) g.append('text').attr('class', 'a-sub').attr('x', 0).attr('y', y + rh / 2 + 12).text(d.sub.length > 50 ? d.sub.slice(0, 49) + '…' : d.sub);
+      g.append('rect').attr('x', x0).attr('y', y + 9).attr('width', Math.max(1.5, x1 - x0)).attr('height', rh - 18).attr('rx', 3).attr('fill', c).style('pointer-events', 'none');
+      if (opt.water && !d.total && i < it.length - 1) g.append('line').attr('x1', x(d.b)).attr('x2', x(d.b)).attr('y1', y + rh - 9).attr('y2', y + rh + 9).attr('stroke', '#9aa4b2').attr('stroke-dasharray', '2,2').style('pointer-events', 'none');
+      const vx = d.v >= 0 || d.total ? Math.max(x1, x(0)) + 6 : x0 - 6;
+      g.append('text').attr('class', 'a-val').attr('x', d.v >= 0 || d.total ? vx : x0 - 6).attr('y', y + rh / 2 + 4).attr('text-anchor', d.v >= 0 || d.total ? 'start' : 'end').style('font-weight', d.total ? 600 : 500).style('pointer-events', 'none').text(aFmt[AS.unit](d.v));
+      if (d.click) g.style('cursor', 'pointer').on('click', () => { tip(); d.click(); });
+      g.on('mousemove', (ev) => tip(ev, `<b>${esc(d.label)}</b>${d.sub ? '<br>' + esc(d.sub) : ''}<br>${d3.format('+.3f')(d.pts)} points of NAV · ${d3.format('.0%')(d.pts / A.ret.get(f))} of the fund's return · ₹${d3.format(',.2f')(d.cr)} cr${d.tipx ? '<br>' + d.tipx : ''}${d.click ? '<br><i>' + (d.hint || 'Click to open') + '</i>' : ''}`)).on('mouseleave', () => tip());
+    });
+    const cap = document.createElement('p'); cap.className = 'note'; cap.textContent = opt.caption;
+    el.replaceChildren(cap, svg.node());
+  }
+  dash.draw('aDrill', (el) => {
+    const A = aData(), L = aLog(); if (!A || !L) { failNote(el, 'loading'); return; }
+    if (!AS.fund) AS.fund = A.FU[0];
+    const f = AS.fund, [g, s, item] = AS.path, F = L.filter((r) => r.fund === f), sum = (R) => ({ pts: aSum(R, 'nav_pts'), cr: aSum(R, 'pnl_cr') });
+    if (!g) {
+      const it = A_GROUPS.map((G) => ({ G, R: F.filter((r) => r.group === G) })).filter((o) => o.R.length).map(({ G, R }) => ({ label: G, sub: [...new Set(R.map((r) => r.strat))].length + ' strateg' + ([...new Set(R.map((r) => r.strat))].length === 1 ? 'y' : 'ies'), ...sum(R), click: () => aGo(f, [G]) }));
+      it.push({ label: "Fund's NAV return", ...sum(F), total: 1 });
+      aBars(el, it, { water: 1, aria: f + ' return by group', caption: 'How ' + f + "'s return was built, group by group (" + aUnitName() + '). Each bar starts where the one above ended; the grey bar is the total. Click a group.' });
+    } else if (!s) {
+      const G = F.filter((r) => r.group === g), S = [...new Set(G.map((r) => r.strat))];
+      const it = S.map((x) => { const R = G.filter((r) => r.strat === x), m = (A.strat.find((r) => r.strat === x) || {}).meaning || ''; return { label: x, sub: m, ...sum(R), click: () => aGo(f, [g, x]) }; }).sort((a, b) => b.pts - a.pts);
+      it.push({ label: 'Total: ' + g, ...sum(G), total: 1 });
+      aBars(el, it, { water: 1, aria: g + ' by strategy', caption: g + ': strategy by strategy (' + aUnitName() + '). Click a strategy to see its stocks or deals.' });
+    } else if (!item) {
+      const S = F.filter((r) => r.group === g && r.strat === s), by = d3.rollups(S, (R) => ({ ...sum(R), n: R.length, nm: R.find((r) => r.name)?.name || '', sym: R[0].symbol || '' }), (r) => r.item).map(([k, o]) => ({ k, ...o })).sort((a, b) => Math.abs(b.pts) - Math.abs(a.pts));
+      const TOP = 18, head = by.slice(0, TOP).sort((a, b) => b.pts - a.pts), rest = by.slice(TOP);
+      const it = head.map((o) => ({ label: o.k, sub: (o.nm && aNorm(o.nm) !== aNorm(o.k) && !/ call,| put,| future,/.test(o.nm) ? o.nm + ' · ' : '') + o.n + ' row' + (o.n > 1 ? 's' : ''), pts: o.pts, cr: o.cr, click: () => aGo(f, [g, s, o.k], '#a-trades-h'), hint: 'Click to see its trades' }));
+      if (rest.length) it.push({ label: 'All other ' + rest.length, sub: 'each smaller than those above; see them in the trades table', pts: d3.sum(rest, (o) => o.pts), cr: d3.sum(rest, (o) => o.cr) });
+      it.push({ label: 'Total: ' + s, ...sum(S), total: 1 });
+      aBars(el, it, { water: 0, aria: s + ' by stock or deal', caption: s + ': ' + (by.length > TOP ? 'the ' + TOP + ' largest of ' + by.length : 'all ' + by.length) + ' ' + (S[0] && S[0].deal ? 'deals' : 'stocks or lines') + ', largest gain first (' + aUnitName() + '). Click one to see its trades.' });
+    } else {
+      const R = F.filter((r) => r.group === g && r.strat === s && r.item === item).sort((a, b) => (a.frm < b.frm ? -1 : 1));
+      const fd = (d) => (d ? fmtDate(parseDate(d)) : '');
+      const it = R.slice(0, 40).map((r) => ({ label: [r.instrument, r.side, Number.isFinite(r.strike) ? d3.format(',.2~f')(r.strike) : ''].filter(Boolean).join(' · '), sub: fd(r.frm) + ' → ' + fd(r.to) + (r.trust ? ' · ' + r.trust : ''), pts: r.nav_pts, cr: r.pnl_cr, tipx: esc(r.name || '') + (r.why ? '<br>' + esc(r.why) : '') }));
+      it.push({ label: 'Total: ' + item, pts: aSum(R, 'nav_pts'), cr: aSum(R, 'pnl_cr'), total: 1 });
+      aBars(el, it, { water: 1, aria: item + ' trades', caption: item + ': every position, period by period' + (R.length > 40 ? ' (first 40 of ' + R.length + ')' : '') + ', running total (' + aUnitName() + '). Full detail in the table below.' });
+    }
+  });
+  // ---- month by month for the current selection: bars per month, line = running total (same axis)
+  dash.draw('aMonTitle', (el) => { el.textContent = 'Month by month: ' + (AS.path.length ? AS.path[AS.path.length - 1] : AS.fund + ', whole fund') + ' (bars = each month, line = running total)'; });
+  dash.draw('aMonthly', (el) => {
+    const A = aData(), R = aSel(); if (!A || !R) { failNote(el, 'loading'); return; }
+    const f = AS.fund, by = d3.rollups(R, (v) => ({ pts: aSum(v, 'nav_pts'), cr: aSum(v, 'pnl_cr') }), (r) => r.mon).filter(([m]) => m).sort((a, b) => (a[0] < b[0] ? -1 : 1));
+    if (!by.length) { el.replaceChildren(); return; }
+    let run = 0; const D = by.map(([m, o]) => { const v = aV(A, f, o.pts, o.cr); run += v; return { m, v, c: run, ...o }; });
+    const W = aW(el), H = 230, ml = 48, mr = 12, mt = 12, mb = 28;
+    const x = d3.scaleBand().domain(D.map((d) => d.m)).range([ml, W - mr]).padding(0.25), lo = d3.min(D, (d) => Math.min(d.v, d.c, 0)), hi = d3.max(D, (d) => Math.max(d.v, d.c, 0));
+    const y = d3.scaleLinear().domain([lo, hi === lo ? lo + 1 : hi]).nice().range([H - mb, mt]);
+    const svg = d3.create('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('role', 'img').attr('aria-label', 'Monthly contribution and running total');
+    y.ticks(5).forEach((t) => { svg.append('line').attr('x1', ml).attr('x2', W - mr).attr('y1', y(t)).attr('y2', y(t)).attr('stroke', t === 0 ? '#9aa4b2' : '#edf0f5');
+      svg.append('text').attr('class', 'a-sub').attr('x', ml - 6).attr('y', y(t) + 4).attr('text-anchor', 'end').text(AS.unit === 'share' ? d3.format('.0%')(t) : d3.format('~g')(t)); });
+    const step = Math.ceil(D.length / Math.max(1, Math.floor((W - ml) / 52)));
+    D.forEach((d, i) => { if (i % step === 0) svg.append('text').attr('class', 'a-sub').attr('x', x(d.m) + x.bandwidth() / 2).attr('y', H - 8).attr('text-anchor', 'middle').text(fmtMon(parseDate(d.m + '-01'))); });
+    D.forEach((d) => svg.append('rect').attr('x', x(d.m)).attr('y', y(Math.max(0, d.v))).attr('width', x.bandwidth()).attr('height', Math.max(1, Math.abs(y(d.v) - y(0)))).attr('rx', 3).attr('fill', d.v >= 0 ? A_POS : A_NEG));
+    svg.append('path').attr('d', d3.line().x((d) => x(d.m) + x.bandwidth() / 2).y((d) => y(d.c))(D)).attr('fill', 'none').attr('stroke', '#111827').attr('stroke-width', 2);
+    D.forEach((d) => svg.append('circle').attr('cx', x(d.m) + x.bandwidth() / 2).attr('cy', y(d.c)).attr('r', 4).attr('fill', '#111827').attr('stroke', '#fff').attr('stroke-width', 2));
+    const last = D[D.length - 1]; svg.append('text').attr('class', 'a-val').attr('x', Math.min(W - mr, x(last.m) + x.bandwidth())).attr('y', y(last.c) - 9).attr('text-anchor', 'end').style('font-weight', 600).text('Total ' + aFmt[AS.unit](last.c));
+    D.forEach((d) => svg.append('rect').attr('class', 'a-hit nod').attr('x', x(d.m) - x.step() * x.paddingInner() / 2).attr('y', mt).attr('width', x.step()).attr('height', H - mt - mb)
+      .on('mousemove', (ev) => tip(ev, `<b>${fmtMon(parseDate(d.m + '-01'))}</b><br>This month: ${aFmt[AS.unit](d.v)} ${aUnitName()} (₹${d3.format(',.2f')(d.cr)} cr)<br>Running total: ${aFmt[AS.unit](d.c)}`)).on('mouseleave', () => tip()));
+    el.replaceChildren(svg.node());
+  });
+  // ---- trades table for the current selection
+  dash.draw('aTrTitle', (el) => { el.textContent = 'The trades: ' + AS.fund + (AS.path.length ? ' › ' + [...new Set(AS.path)].join(' › ') : ', all strategies'); });
+  dash.draw('aTrades', (el) => {
+    let R = aSel(); if (!R) { failNote(el, 'loading'); return; }
+    const q = AS.q.toLowerCase(); if (q) R = R.filter((r) => [r.symbol, r.name, r.deal, r.instrument, r.strat, r.why].some((v) => String(v || '').toLowerCase().includes(q)));
+    const sk = AS.sort; R = R.slice().sort((a, b) => { const x = a[sk.k], y = b[sk.k]; const nx = Number.isFinite(x), ny = Number.isFinite(y); if (nx && ny) return (x - y) * sk.d; if (nx !== ny) return nx ? -1 : 1; return String(x || '').localeCompare(String(y || '')) * sk.d; });
+    const MAX = 600, p4 = d3.format('+.4f'), c2 = d3.format(',.2f');
+    const C = [['strat', 'Strategy', 'l'], ['item', 'Stock / deal', 'l'], ['instrument', 'Instrument', 'l'], ['side', 'Side', 'l'], ['strike', 'Strike', 'n'], ['expiry', 'Expiry', 'l'], ['frm', 'From', 'l'], ['to', 'To', 'l'], ['qty', 'Quantity', 'n'], ['value_cr', 'Value ₹ cr', 'n'], ['pnl_cr', 'Profit ₹ cr', 'n'], ['nav_pts', 'Points of NAV', 'n'], ['trust', 'How we know', 'l'], ['why', 'Note', 'w']];
+    const tbl = document.createElement('table'), tr0 = tbl.createTHead().insertRow(), tb = tbl.createTBody();
+    for (const [k, l, cls] of C) { const th = document.createElement('th'); th.textContent = l + (sk.k === k ? (sk.d > 0 ? ' ▲' : ' ▼') : ''); th.className = cls === 'n' ? '' : 'l'; th.style.cursor = 'pointer'; th.onclick = () => { AS.sort = { k, d: sk.k === k ? -sk.d : (cls === 'n' ? -1 : 1) }; dash.draw('aTrades'); }; tr0.append(th); }
+    const cell = (tr, v, cls, fm) => { const td = tr.insertCell(); td.className = cls; td.textContent = cls === 'n' ? (Number.isFinite(v) ? fm(v) : (v === '' ? '' : '–')) : v === '' ? '' : v || '–'; if (cls === 'n' && v < 0 && fm !== d3.format(',.2~f')) td.classList.add('neg'); return td; };
+    const tot = tb.insertRow(); tot.className = 'tot'; cell(tot, 'Total of ' + R.length + ' rows', 'l'); for (let i = 1; i < 10; i++) cell(tot, '', 'l'); cell(tot, aSum(R, 'pnl_cr'), 'n', c2); cell(tot, aSum(R, 'nav_pts'), 'n', p4); cell(tot, '', 'l'); cell(tot, '', 'l');
+    for (const r of R.slice(0, MAX)) { const tr = tb.insertRow(); tr.className = r.group === A_EST ? 'est' : r.group === A_DOC ? 'doc' : '';
+      for (const [k, , cls] of C) { const v = r[k]; if (cls === 'n') cell(tr, v, 'n', k === 'nav_pts' ? p4 : k === 'qty' ? d3.format(',.0f') : k === 'strike' ? d3.format(',.2~f') : c2); else cell(tr, (k === 'frm' || k === 'to' || k === 'expiry') && v ? fmtDate(parseDate(v)) : v, cls); } }
+    const note = document.createElement('p'); note.className = 'note';
+    note.textContent = (R.length > MAX ? 'Showing the first ' + MAX + ' of ' + R.length + ' rows; the total covers all of them. ' : '') + 'Sorted by points, largest gain first; click a column header to sort. The total equals the bar you clicked.';
+    el.replaceChildren(note, tbl);
+  });
+  // ---- tables kept for reference (special opportunities by kind, deals, every group and strategy)
   function aCell(tr, v, fmt, pick) {
     const td = tr.insertCell(); td.className = 'n';
-    if (!Number.isFinite(v) || Math.abs(v) < 0.005 && fmt !== aFmt.share || fmt === aFmt.share && Math.abs(v) < 0.005) { td.textContent = '–'; return td; }
+    if (!Number.isFinite(v) || Math.abs(v) < 0.005) { td.textContent = '–'; return td; }
     const t = fmt(v);
-    if (pick) { const b = document.createElement('button'); b.type = 'button'; b.className = 'pick'; b.textContent = t; b.dataset.afund = pick[0]; b.dataset.astrat = pick[1]; b.title = 'See the trades'; td.append(b); }
+    if (pick) { const b = document.createElement('button'); b.type = 'button'; b.className = 'pick'; b.textContent = t; b.dataset.afund = pick[0]; b.dataset.apath = JSON.stringify(pick[1]); b.title = 'Open it in the chart'; td.append(b); }
     else td.textContent = t;
     if (v < 0) td.classList.add('neg');
     return td;
   }
   function aHead(tbl, cols) { const tr = tbl.createTHead().insertRow(); for (const [l, cls] of cols) { const th = document.createElement('th'); th.textContent = l; if (cls) th.className = cls; tr.append(th); } }
   function aTxt(tr, t, cls) { const td = tr.insertCell(); td.className = cls || 'l'; td.textContent = t; return td; }
-  const aSum = (R, k) => d3.sum(R, (r) => r[k]);
-  dash.draw('aNote', (el) => {
+  const gOf = (k) => (A_KINDS.includes(k) ? A_DOC : A_EST);
+  dash.draw('aSpecial', (el) => {
     const A = aData(); if (!A) { failNote(el, 'loading'); return; }
-    el.textContent = 'Each fund from its first NAV to ' + fmtDate(parseDate(A.meta[0].last)) + ': ' + A.meta.map((r) => r.fund + ' from ' + fmtDate(parseDate(r.first)) + ' (' + d3.format('.2f')(r.ret) + '% return, ' + r.files + ' portfolio files)').join('; ') + '. Special opportunities are split in two: documented (an exchange filing or a portfolio file proves the deal) and estimated (no filing shows the shares; NAV rose on days IPOs listed well, after removing everything the holdings explain).';
+    const tbl = document.createElement('table'), tb = tbl.createTBody(), fm = aFmt[AS.unit];
+    aHead(tbl, [['Kind of deal', 'l'], ['Proof', 'l'], ...A.FU.map((f) => [f])]);
+    const row = (label, cls, proof, pth, filt) => { const tr = tb.insertRow(); if (cls) tr.className = cls; aTxt(tr, label); aTxt(tr, proof);
+      for (const f of A.FU) { const R = A.strat.filter((r) => r.fund === f && filt(r)); aCell(tr, R.length ? aV(A, f, aSum(R, 'pts'), aSum(R, 'cr')) : NaN, fm, pth ? [f, pth] : null); } };
+    const proofOf = (k) => (A.strat.find((r) => r.strat === k) || {}).proof || '';
+    for (const k of A_KINDS) row(k, '', proofOf(k), [A_DOC, k], (r) => r.strat === k);
+    row(A_DOC, 'tot doc', '', [A_DOC], (r) => r.group === A_DOC);
+    row(A_EST, 'est', proofOf(A_EST), [A_EST], (r) => r.group === A_EST);
+    row('All special opportunities (documented + estimated)', 'tot', '', null, (r) => r.group === A_DOC || r.group === A_EST);
+    if (AS.unit !== 'share') { const tr = tb.insertRow(); aTxt(tr, "Share of the fund's return"); aTxt(tr, ''); for (const f of A.FU) { const R = A.strat.filter((r) => r.fund === f && (r.group === A_DOC || r.group === A_EST)); aCell(tr, aSum(R, 'pts') / A.ret.get(f), d3.format('.0%')); } }
+    const tr = tb.insertRow(); aTxt(tr, 'Documented deals, number'); aTxt(tr, ''); for (const f of A.FU) aCell(tr, A.deals.filter((d) => d.fund === f && d.group === A_DOC).length, d3.format('d'));
+    el.replaceChildren(tbl);
   });
   dash.draw('aGroups', (el) => {
     const A = aData(); if (!A) { failNote(el, 'loading'); return; }
     const tbl = document.createElement('table'), tb = tbl.createTBody(), fm = aFmt[AS.unit];
     aHead(tbl, [['Group of strategies', 'l'], ...A.FU.map((f) => [f])]);
-    for (const g of A_GROUPS) {
-      const tr = tb.insertRow(); if (g === A_DOC) tr.className = 'doc'; if (g === A_EST) tr.className = 'est'; aTxt(tr, g);
-      for (const f of A.FU) { const R = A.strat.filter((r) => r.fund === f && r.group === g); aCell(tr, R.length ? aVal(A, f, aSum(R, 'pts'), aSum(R, 'cr')) : NaN, fm, ['' + f, 'g:' + g]); }
-    }
+    for (const g of A_GROUPS) { const tr = tb.insertRow(); if (g === A_DOC) tr.className = 'doc'; if (g === A_EST) tr.className = 'est'; aTxt(tr, g);
+      for (const f of A.FU) { const R = A.strat.filter((r) => r.fund === f && r.group === g); aCell(tr, R.length ? aV(A, f, aSum(R, 'pts'), aSum(R, 'cr')) : NaN, fm, [f, [g]]); } }
     const tr = tb.insertRow(); tr.className = 'tot'; aTxt(tr, AS.unit === 'cr' ? 'Total profit' : "Fund's NAV return (official AMFI)");
-    for (const f of A.FU) { const R = A.strat.filter((r) => r.fund === f); aCell(tr, aVal(A, f, aSum(R, 'pts'), aSum(R, 'cr')), fm, [f, 'all']); }
-    el.replaceChildren(tbl);
-  });
-  dash.draw('aSpecial', (el) => {
-    const A = aData(); if (!A) { failNote(el, 'loading'); return; }
-    const tbl = document.createElement('table'), tb = tbl.createTBody(), fm = aFmt[AS.unit];
-    aHead(tbl, [['Kind of deal', 'l'], ['Proof', 'l'], ...A.FU.map((f) => [f])]);
-    const row = (label, cls, proof, pick, filt) => {
-      const tr = tb.insertRow(); if (cls) tr.className = cls; aTxt(tr, label); aTxt(tr, proof);
-      for (const f of A.FU) { const R = A.strat.filter((r) => r.fund === f && filt(r)); aCell(tr, R.length ? aVal(A, f, aSum(R, 'pts'), aSum(R, 'cr')) : NaN, fm, pick ? [f, pick] : null); }
-    };
-    const proofOf = (k) => (A.strat.find((r) => r.strat === k) || {}).proof || '';
-    for (const k of A_KINDS) row(k, '', proofOf(k), 's:' + k, (r) => r.strat === k);
-    row(A_DOC, 'tot doc', '', 'g:' + A_DOC, (r) => r.group === A_DOC);
-    row(A_EST, 'est', proofOf(A_EST), 'g:' + A_EST, (r) => r.group === A_EST);
-    row('All special opportunities (documented + estimated)', 'tot', '', null, (r) => r.group === A_DOC || r.group === A_EST);
-    if (AS.unit !== 'share') { const tr = tb.insertRow(); aTxt(tr, "Share of the fund's return"); aTxt(tr, ''); for (const f of A.FU) { const R = A.strat.filter((r) => r.fund === f && (r.group === A_DOC || r.group === A_EST)); aCell(tr, aSum(R, 'pts') / A.ret.get(f), aFmt.share); } }
-    const tr = tb.insertRow(); aTxt(tr, 'Documented deals, number'); aTxt(tr, ''); for (const f of A.FU) aCell(tr, A.deals.filter((d) => d.fund === f && d.group === A_DOC).length, d3.format('d'));
+    for (const f of A.FU) { const R = A.strat.filter((r) => r.fund === f); aCell(tr, aV(A, f, aSum(R, 'pts'), aSum(R, 'cr')), fm, [f, []]); }
     el.replaceChildren(tbl);
   });
   dash.draw('aStrats', (el) => {
     const A = aData(); if (!A) { failNote(el, 'loading'); return; }
     const tbl = document.createElement('table'), tb = tbl.createTBody(), fm = aFmt[AS.unit];
     aHead(tbl, [['Strategy', 'l'], ['What it is', 'l'], ...A.FU.map((f) => [f])]);
-    for (const g of A_GROUPS) {
-      const G = A.strat.filter((r) => r.group === g); if (!G.length) continue;
+    for (const g of A_GROUPS) { const G = A.strat.filter((r) => r.group === g); if (!G.length) continue;
       const tr = tb.insertRow(); tr.className = 'grp' + (g === A_DOC ? ' doc' : g === A_EST ? ' est' : ''); aTxt(tr, g); aTxt(tr, '');
-      for (const f of A.FU) { const R = G.filter((r) => r.fund === f); aCell(tr, R.length ? aVal(A, f, aSum(R, 'pts'), aSum(R, 'cr')) : NaN, fm, [f, 'g:' + g]); }
-      for (const s of [...new Set(G.map((r) => r.strat))]) {
-        const S = G.filter((r) => r.strat === s), t = tb.insertRow(); aTxt(t, s); aTxt(t, S[0].meaning || '', 'w');
-        for (const f of A.FU) { const R = S.filter((r) => r.fund === f); aCell(t, R.length ? aVal(A, f, aSum(R, 'pts'), aSum(R, 'cr')) : NaN, fm, [f, 's:' + s]); }
-      }
-    }
+      for (const f of A.FU) { const R = G.filter((r) => r.fund === f); aCell(tr, R.length ? aV(A, f, aSum(R, 'pts'), aSum(R, 'cr')) : NaN, fm, [f, [g]]); }
+      for (const s of [...new Set(G.map((r) => r.strat))]) { const S = G.filter((r) => r.strat === s), t = tb.insertRow(); aTxt(t, s); aTxt(t, S[0].meaning || '', 'w');
+        for (const f of A.FU) { const R = S.filter((r) => r.fund === f); aCell(t, R.length ? aV(A, f, aSum(R, 'pts'), aSum(R, 'cr')) : NaN, fm, [f, [g, s]]); } } }
     el.replaceChildren(tbl);
   });
-  function aSel(el, opts, cur) { el.replaceChildren(...opts.map(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = l; o.selected = v === cur; return o; })); }
-  dash.draw('aDFundSel', (el) => { const A = aData(); if (!A) return; aSel(el, [['all', 'All funds'], ...A.FU.map((f) => [f, f])], AS.dfund); });
-  dash.draw('aDKindSel', (el) => { aSel(el, [['all', 'All kinds'], ['g:' + A_DOC, A_DOC + ', all kinds'], ...A_KINDS.map((k) => ['s:' + k, '  ' + k]), ['g:' + A_EST, A_EST]], AS.dkind); });
+  function aSelOpts(el, opts, cur) { el.replaceChildren(...opts.map(([v, l]) => { const o = document.createElement('option'); o.value = v; o.textContent = l; o.selected = v === cur; return o; })); }
+  dash.draw('aDFundSel', (el) => { const A = aData(); if (!A) return; aSelOpts(el, [['all', 'All funds'], ...A.FU.map((f) => [f, f])], AS.dfund); });
+  dash.draw('aDKindSel', (el) => { aSelOpts(el, [['all', 'All kinds'], ['g:' + A_DOC, A_DOC + ', all kinds'], ...A_KINDS.map((k) => ['s:' + k, '  ' + k]), ['g:' + A_EST, A_EST]], AS.dkind); });
   dash.draw('aDeals', (el) => {
     const A = aData(); if (!A) { failNote(el, 'loading'); return; }
     const kOrd = (s) => (s === A_EST ? 99 : A_KINDS.indexOf(s));
@@ -1600,61 +1745,22 @@
       .sort((a, b) => A.FU.indexOf(a.fund) - A.FU.indexOf(b.fund) || kOrd(a.strat) - kOrd(b.strat) || b.pts - a.pts);
     const tbl = document.createElement('table'), tb = tbl.createTBody(), p2 = d3.format('.2f'), p3 = d3.format('.3f'), c1 = d3.format(',.1f');
     aHead(tbl, [['Fund', 'l'], ['Kind', 'l'], ['Deal', 'l'], ['Date', 'l'], ['Amount ₹ cr'], ['% of AUM'], ['Points, total'], ['of which first day'], ['of which later'], ['Listing-day gain'], ['Profit ₹ cr'], ['Proof', 'l'], ['', 'l']]);
-    for (const d of R) {
-      const tr = tb.insertRow(); tr.className = d.group === A_EST ? 'est' : 'doc'; aTxt(tr, d.fund); aTxt(tr, d.strat); aTxt(tr, d.deal, 'w'); aTxt(tr, d.date ? fmtDate(parseDate(d.date)) : '–');
+    for (const d of R) { const tr = tb.insertRow(); tr.className = d.group === A_EST ? 'est' : 'doc'; aTxt(tr, d.fund); aTxt(tr, d.strat); aTxt(tr, d.deal, 'w'); aTxt(tr, d.date ? fmtDate(parseDate(d.date)) : '–');
       aCell(tr, d.cost_cr, c1); aCell(tr, d.pct_aum, p2); aCell(tr, d.pts, p3); aCell(tr, d.day1, p3); aCell(tr, d.later, p3); aCell(tr, d.r_day1 / 100, d3.format('+.0%')); aCell(tr, d.cr, c1); aTxt(tr, d.proof || '');
-      const td = tr.insertCell(); const b = document.createElement('button'); b.type = 'button'; b.className = 'pick'; b.textContent = 'See trades'; b.dataset.afund = d.fund; b.dataset.astrat = 's:' + d.strat; b.dataset.adeal = d.deal; td.append(b);
-    }
+      const td = tr.insertCell(); const b = document.createElement('button'); b.type = 'button'; b.className = 'pick'; b.textContent = 'See trades'; b.dataset.afund = d.fund; b.dataset.apath = JSON.stringify([d.group, d.strat, d.deal]); td.append(b); }
     const tr = tb.insertRow(); tr.className = 'tot'; aTxt(tr, R.length + ' rows'); for (let i = 0; i < 5; i++) aTxt(tr, ''); aCell(tr, aSum(R, 'pts'), p3); aTxt(tr, ''); aTxt(tr, ''); aTxt(tr, ''); aCell(tr, aSum(R, 'cr'), c1); aTxt(tr, ''); aTxt(tr, '');
     el.replaceChildren(tbl);
   });
-  dash.draw('aTFundSel', (el) => { const A = aData(); if (!A) return; if (!AS.tfund) AS.tfund = A.FU[0]; aSel(el, A.FU.map((f) => [f, f]), AS.tfund); });
-  dash.draw('aTStratSel', (el) => {
-    const A = aData(); if (!A) return; const o = [['all', 'All strategies']];
-    for (const g of A_GROUPS) { const S = [...new Set(A.strat.filter((r) => r.group === g && r.fund === AS.tfund).map((r) => r.strat))]; if (!S.length) continue; o.push(['g:' + g, g + ' (all)']); for (const s of S) o.push(['s:' + s, '   ' + s]); }
-    if (!o.some((x) => x[0] === AS.tstrat)) AS.tstrat = 'all';
-    aSel(el, o, AS.tstrat);
-  });
-  dash.draw('aTrades', (el) => {
-    const A = aData(), Lg = aLog(); if (!A || !Lg) { failNote(el, 'loading'); return; }
-    if (!AS.tfund) AS.tfund = A.FU[0];
-    const q = AS.q.toLowerCase();
-    let R = Lg.filter((r) => r.fund === AS.tfund && (AS.tstrat === 'all' || (AS.tstrat.startsWith('g:') ? r.group === AS.tstrat.slice(2) : r.strat === AS.tstrat.slice(2))) && (!AS.deal || r.deal === AS.deal)
-      && (!q || [r.symbol, r.name, r.deal, r.instrument, r.strat, r.why].some((v) => String(v || '').toLowerCase().includes(q))));
-    const sk = AS.sort; R = R.slice().sort((a, b) => { const x = a[sk.k], y = b[sk.k]; const nx = Number.isFinite(x), ny = Number.isFinite(y); if (nx && ny) return (x - y) * sk.d; if (nx !== ny) return nx ? -1 : 1; return String(x || '').localeCompare(String(y || '')) * sk.d; });
-    const MAX = 600, p4 = d3.format('.4f'), c2 = d3.format(',.2f');
-    const C = [['strat', 'Strategy', 'l'], ['deal', 'Deal', 'l'], ['symbol', 'Stock', 'l'], ['instrument', 'Instrument', 'l'], ['side', 'Side', 'l'], ['strike', 'Strike', 'n'], ['expiry', 'Expiry', 'l'], ['frm', 'From', 'l'], ['to', 'To', 'l'], ['qty', 'Quantity', 'n'], ['value_cr', 'Value ₹ cr', 'n'], ['pnl_cr', 'Profit ₹ cr', 'n'], ['nav_pts', 'Points of NAV', 'n'], ['trust', 'How we know', 'l'], ['why', 'Note', 'w']];
-    const tbl = document.createElement('table'), tr0 = tbl.createTHead().insertRow(), tb = tbl.createTBody();
-    for (const [k, l, cls] of C) { const th = document.createElement('th'); th.textContent = l + (sk.k === k ? (sk.d > 0 ? ' ▲' : ' ▼') : ''); th.className = cls === 'n' ? '' : 'l'; th.style.cursor = 'pointer'; th.onclick = () => { AS.sort = { k, d: sk.k === k ? -sk.d : (cls === 'n' ? -1 : 1) }; dash.draw('aTrades'); }; tr0.append(th); }
-    const tot = tb.insertRow(); tot.className = 'tot'; aTxt(tot, 'Total of ' + R.length + ' rows'); for (let i = 1; i < 11; i++) aTxt(tot, ''); aCell(tot, aSum(R, 'pnl_cr'), c2); aCell(tot, aSum(R, 'nav_pts'), p4); aTxt(tot, ''); aTxt(tot, '');
-    for (const r of R.slice(0, MAX)) {
-      const tr = tb.insertRow(); tr.className = r.group === A_EST ? 'est' : r.group === A_DOC ? 'doc' : '';
-      for (const [k, , cls] of C) {
-        const v = r[k];
-        if (cls === 'n') aCell(tr, v, k === 'nav_pts' ? p4 : k === 'qty' ? d3.format(',.0f') : k === 'strike' ? d3.format(',.2~f') : c2);
-        else aTxt(tr, (k === 'frm' || k === 'to' || k === 'expiry') && v ? fmtDate(parseDate(v)) : v || '–', cls);
-      }
-    }
-    const note = document.createElement('p'); note.className = 'note';
-    note.textContent = AS.tfund + ' · ' + (AS.tstrat === 'all' ? 'all strategies' : AS.tstrat.slice(2)) + (AS.deal ? ' · deal: ' + AS.deal + ' (pick another strategy to clear)' : '') + (q ? ' · text "' + AS.q + '"' : '') + '. ' + (R.length > MAX ? 'Showing the first ' + MAX + ' of ' + R.length + ' rows; the total covers all of them. ' : '') + 'Click a column header to sort. Points add up to the number you clicked.';
-    el.replaceChildren(note, tbl);
-  });
-  function aRedraw(...n) { for (const x of n) dash.draw(x); }
   root && root.addEventListener('click', (ev) => {
     const u = ev.target.closest('button[data-aunit]');
-    if (u) { AS.unit = u.dataset.aunit; for (const x of root.querySelectorAll('#a-unit button')) { x.classList.toggle('on', x === u); x.setAttribute('aria-pressed', x === u ? 'true' : 'false'); } aRedraw('aGroups', 'aSpecial', 'aStrats'); return; }
+    if (u) { AS.unit = u.dataset.aunit; for (const x of root.querySelectorAll('#a-unit button')) { x.classList.toggle('on', x === u); x.setAttribute('aria-pressed', x === u ? 'true' : 'false'); } for (const n of ['aHeat', 'aDrill', 'aMonthly', 'aSpecial', 'aGroups', 'aStrats']) dash.draw(n); return; }
     const p = ev.target.closest('button.pick[data-afund]'); if (!p) return;
-    AS.tfund = p.dataset.afund; AS.tstrat = p.dataset.astrat; AS.deal = p.dataset.adeal || ''; AS.q = ''; AS.sort = { k: 'nav_pts', d: -1 };
-    const qi = root.querySelector('#a-tq'); if (qi) qi.value = '';
-    aRedraw('aTFundSel', 'aTStratSel', 'aTrades');
-    const h = root.querySelector('#a-trades-h'); if (h) h.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const pth = JSON.parse(p.dataset.apath || '[]'); aGo(p.dataset.afund, pth, pth.length >= 3 ? '#a-trades-h' : '#a-drill-h');
   });
   if (root) {
     const on = (id, ev, fn) => { const e = root.querySelector(id); if (e) e.addEventListener(ev, fn); };
     on('#a-dfund', 'change', (e) => { AS.dfund = e.target.value; dash.draw('aDeals'); });
     on('#a-dkind', 'change', (e) => { AS.dkind = e.target.value; dash.draw('aDeals'); });
-    on('#a-tfund', 'change', (e) => { AS.tfund = e.target.value; AS.deal = ''; aRedraw('aTStratSel', 'aTrades'); });
-    on('#a-tstrat', 'change', (e) => { AS.tstrat = e.target.value; AS.deal = ''; dash.draw('aTrades'); });
     let t = null; on('#a-tq', 'input', (e) => { clearTimeout(t); t = setTimeout(() => { AS.q = e.target.value.trim(); dash.draw('aTrades'); }, 200); });
   }
   // view switch: #summary shows the family summary; anything else shows the dashboard (redrawn so charts size to the page)
@@ -1665,6 +1771,7 @@
     if (v) root.dataset.view = v; else delete root.dataset.view;
     if (was === v) return;
     if (!v) { const names = new Set([...root.querySelectorAll('[data-draw]')].map((e) => e.dataset.draw)); for (const n of names) dash.draw(n); }
+    if (v === 'attribution') for (const n of ['aHeat', 'aDrill', 'aMonthly']) dash.draw(n);
     if (v === 'monthly') for (const n of ['mAum', 'mPeers', 'mFundSel', 'mFundNote', 'mCash', 'mCap', 'mFno', 'mNet', 'mStrat']) dash.draw(n);
     window.scrollTo(0, 0);
   }
