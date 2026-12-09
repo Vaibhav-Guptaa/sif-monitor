@@ -222,8 +222,42 @@ def monthly(s: pd.DataFrame) -> pd.DataFrame:
                   "nonfno_unclassified", "fno_strategy", "fno_plain"):
             if c in r.index:
                 m.loc[i, c] = g(r, c)
+        # net bands from the same reading, so they add up to net_equity (the workbook's ignored the hedges)
+        for c in ("net_large", "net_mid", "net_small", "net_unclassified"):
+            if c in r.index:
+                m.loc[i, c] = g(r, c)
+        m.loc[i, "net_nonlarge"] = g(r, "net_mid") + g(r, "net_small") + g(r, "net_unclassified")
+        if g(r, "s_opt_untyped") > 0.01:
+            m.loc[i, "opt_note"] = "options type not disclosed"
+        # T-bills vs other money market from line names (the workbook filed some T-bills as CP/CD); total unchanged
+        if abs(g(r, "f_mm") - float(row["tbills"] or 0) - float(row["mm_other"] or 0)) < 0.05:
+            tb = min(g(r, "f_mm"), g(r, "f_tbill"))
+            m.loc[i, ["tbills", "mm_other"]] = [tb, g(r, "f_mm") - tb]
         m.loc[i, "deriv_ok"] = 1 if deriv else 0
         m.loc[i, "split_source"] = "AMC file" if r["source"] == "official" else "Groww copy of the AMC disclosure"
+    # months disclosed after the workbook was made (e.g. Apex Nov 2026): add a row from the monitor's own reading
+    names = {str(f).lower(): f for f in m["fund"].unique()}
+    have = set(str(a).lower() + "|" + str(b) for a, b in zip(m["fund"], m["month"]))
+    add = []
+    for k, r in s.iterrows():
+        if k in have or k.split("|")[0] not in names:
+            continue
+        deriv = any(abs(g(r, c)) > 0.01 for c in ("stock_fut_short", "stock_fut_long", "index_fut")) or g(r, "n_opt_written") + g(r, "n_opt_bought") > 0
+        tb = min(g(r, "f_mm"), g(r, "f_tbill"))  # money-market lines named as treasury bills
+        row = dict(fund=names[k.split("|")[0]], month=k.split("|")[1], asof=r["asof"], aum_cr=g(r, "aum_cr"),
+                   tbills=tb, mm_other=g(r, "f_mm") - tb, gsec=g(r, "f_gsec"), corp_debt=g(r, "f_corp"), treps_cash=g(r, "f_cash"),
+                   units=g(r, "f_units"), reit=g(r, "f_reit"),
+                   net_nonlarge=g(r, "net_mid") + g(r, "net_small") + g(r, "net_unclassified"),
+                   s_arb=g(r, "s_arb"), s_calls=g(r, "s_cc"), s_both=g(r, "s_cc_put") + g(r, "s_collar") + g(r, "s_prot_put") + g(r, "s_put_on_held"),
+                   s_untyped=g(r, "s_opt_untyped"), s_plain=g(r, "s_plain"), s_ipo=g(r, "s_ipo"), deriv_ok=1 if deriv else 0,
+                   opt_note="options type not disclosed" if g(r, "s_opt_untyped") > 0.01 else "options typed" if g(r, "n_opt_written") > 0 else "no stock options",
+                   split_source="AMC file" if r["source"] == "official" else "Groww copy of the AMC disclosure")
+        for c in ("long_large", "long_mid", "long_small", "long_unclassified", "net_large", "net_mid", "net_small", "net_unclassified", "net_equity",
+                  "fno_large", "fno_mid", "fno_small", "fno_unclassified", "nonfno_large", "nonfno_mid", "nonfno_small", "nonfno_unclassified", "fno_strategy", "fno_plain"):
+            row[c] = g(r, c)
+        add.append(row)
+    if add:
+        m = pd.concat([m, pd.DataFrame(add)], ignore_index=True).sort_values(["fund", "month"], kind="stable").reset_index(drop=True)
     return m
 
 

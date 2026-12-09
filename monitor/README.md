@@ -39,7 +39,7 @@ Save the AMC's Excel file as `data/monitor/portfolios/<fund>/<fund>_hybrid_<YYYY
 | Fund | Disclosure page | Why not automatic |
 |---|---|---|
 | Altiva (Edelweiss) | edelweissmf.com/altivasif/statutory/portfolio-of-schemes | Site returns 403 to scripts |
-| Apex (Aditya Birla SL) | apexsif.adityabirlacapital.com/download-resource?tab=portfolio (zip or .xls per month; take sheet SIFAHLS; save .xls as .xlsx) | Site firewall rejects scripts. Mar–Oct 2026 added by hand. Derivatives are only in note (3) below GRAND TOTAL; `derivative_notes()` reads them |
+| Apex (Aditya Birla SL) | apexsif.adityabirlacapital.com/download-resource?tab=portfolio (zip or .xls per month; take sheet SIFAHLS; save .xls as .xlsx) | Site firewall rejects scripts (still 'Request Rejected' on 9 Dec 2026). Mar–Nov 2026 added by hand. Derivatives are only in note (3) below GRAND TOTAL; `derivative_notes()` reads them |
 | Arudha (Bandhan) | arudhasif.com/downloads/ | Automatic |
 | Infinity (Kotak) | kotakmf.com/sif/ | JavaScript app |
 | iSIF (ICICI Pru) | isif.icicipruamc.com/media-center/downloads | JavaScript app |
@@ -50,6 +50,8 @@ Save the AMC's Excel file as `data/monitor/portfolios/<fund>/<fund>_hybrid_<YYYY
 | RedHex (HSBC) | assetmanagement.hsbc.co.in/en/redhex-sif | JavaScript app |
 | Titanium (Tata) | tatamutualfund.com/titanium-sif/statutory-disclosures | JavaScript app |
 | Eminence | not yet listed | Launched 9 Nov 2026 |
+
+The Monthly view starts from the research workbook's months (`ref/monthly_portfolios.csv`) and adds every later month the monitor holds (AMC file or Groww copy), read the same way. T-bills are told apart from other money market by Groww's instrument label, the AMC's Sovereign rating or the line name.
 
 Until an official file is added, a fund shows Groww's copy of its latest disclosure (all lines and AUM, no quantities, so no trades). Checked against Arudha's official 30 Sep file: AUM identical, every asset class within 0.04 points. Groww shows some stocks under former names; `holdings.py` maps them (`ALIAS`, `GROWW_RENAME`).
 
