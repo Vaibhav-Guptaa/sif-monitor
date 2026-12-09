@@ -325,6 +325,12 @@ def find_header(ws_rows):
     raise ValueError("header row not found")
 
 
+def is_tbill(l: dict) -> bool:
+    """Treasury bill: Groww's instrument label, the AMC's 'Sovereign' rating on a money-market line, or the name."""
+    return (l.get("inst") == "Treasury Bills" or "SOVEREIGN" in (l.get("ind") or "").upper()
+            or bool(re.search(r"t-?bill|treasury bill|\bdtb\b|\b\d{2,3}-d\b", l.get("name", ""), re.I)))
+
+
 def num(x):
     if x is None:
         return None
@@ -580,7 +586,7 @@ def parse_groww_api(path: Path, fund: str):
             name = name.replace(re.match(r"\s*tata motors( ltd\.?| limited)?", name, re.I).group(0), GROWW_RENAME[base])
         kind, ot = groww_kind(h["instrument_name"] or "", h["nature_name"] or "", name)
         lines.append(dict(name=name, isin="", ind=h.get("sector_name") or "", qty=None,
-                          mv_lakh=(h["market_value"] or 0) * 100, pct=h["corpus_per"] or 0.0, section="", kind=kind,
+                          mv_lakh=(h["market_value"] or 0) * 100, pct=h["corpus_per"] or 0.0, section="", kind=kind, inst=h["instrument_name"] or "",
                           opt=ot, under=underlying_name(name) if kind in ("FUT", "OPT", "IDXFUT", "IDXOPT") else name))
     unsigned_futures_fix(lines, f"{fund} {path.name}")
     # net assets = the portfolio's own market values summed (Groww's 'aum' field can move to a later month-end)
@@ -779,6 +785,7 @@ def summarise(p: dict) -> tuple[dict, list[dict]]:
         **{k: st[k] for k in FNO_FIELDS},
         s_opt_premium=agg["OPT"] + agg["IDXOPT"],
         f_gsec=agg["GSEC"], f_corp=agg["DEBT"], f_mm=agg["MM"], f_reit=agg["REIT"], f_units=agg["MF"],
+        f_tbill=sum(l["pct"] for l in L if l["kind"] == "MM" and is_tbill(l)),
         f_cash=((100 - stocks_etc - agg["DEBT"] - agg["GSEC"] - agg["MM"] - agg["IRS"]) if p["source"] == "groww" else agg["CASH"]) + agg["IRS"],
         ov_long_fut=st["ov_long_fut"], ov_short_fut=st["ov_short_fut"], ov_idx_fut=agg["IDXFUT"],
         **{k: st[k] for k in ("n_naked_put", "prem_naked_put", "n_naked_call", "prem_naked_call", "n_short_strangle",
