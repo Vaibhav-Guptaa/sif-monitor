@@ -103,10 +103,13 @@
   function fams() {
     const d = rows('families'); if (!d) return null;
     if (cache.has(d)) return cache.get(d);
-    // aum: the latest figure Groww reports for the fund (read date in aum_read; Groww states no month-end);
-    // aumSep: net assets in the fund's 30 Sep 2026 portfolio disclosure, the last confirmed, dated figure
-    const out = d.map((r) => { const l = num(r.aum_latest_cr), sp = num(r.aum_sep_cr);
-      return { ...r, aum: Number.isFinite(l) && l > 0 ? l : sp, aumSep: sp, moved: Number.isFinite(l) && Number.isFinite(sp) && Math.abs(l - sp) > 0.5, ter: num(r.ter_direct), risk: num(r.risk_level) }; });
+    // aum: net assets in the fund's latest monthly portfolio disclosure from the AMC (aum_disc_cr, dated aum_disc_date);
+    // where no AMC file is held, the latest figure Groww reports (read date in aum_read; no month-end stated: aumGroww)
+    const out = d.map((r) => { const l = num(r.aum_latest_cr), sp = num(r.aum_sep_cr), dc = num(r.aum_disc_cr);
+      const hasDisc = Number.isFinite(dc) && dc > 0;
+      const g = Number.isFinite(l) && l > 0 ? l : sp;
+      return { ...r, aum: hasDisc ? dc : g, aumDate: hasDisc ? r.aum_disc_date : '', aumGroww: !hasDisc && Number.isFinite(g) && g > 0,
+        aumSep: sp, moved: !hasDisc && Number.isFinite(l) && Number.isFinite(sp) && Math.abs(l - sp) > 0.5, ter: num(r.ter_direct), risk: num(r.risk_level) }; });
     cache.set(d, out); return out;
   }
   const readDate = () => { const R = fams(); const d = R && d3.max(R, (r) => r.aum_read); return d ? fmtDate(parseDate(d)) : ''; };
@@ -302,10 +305,12 @@
           td.className = 'n';
           let a = null;
           const fr = f.kind === 'SIF' ? (fams() || []).find((x) => x.code === f.id) : null;
-          if (fr && Number.isFinite(fr.aum) && fr.aum > 0) a = { aum_cr: fr.aum, fund: f.fund, date: fr.aum_read || '', quality: 'Disclosed (via Groww)', source: 'Latest figure on Groww, read ' + (fr.aum_read || '') + (fr.moved ? '; newer than the 30 Sep portfolio (₹' + f0(fr.aumSep) + ' cr), month-end not stated' : '; same as the 30 Sep portfolio') };
+          if (fr && Number.isFinite(fr.aum) && fr.aum > 0) a = fr.aumGroww
+            ? { aum_cr: fr.aum, fund: f.fund, date: fr.aum_read || '', quality: 'Disclosed (via Groww)', source: 'Latest figure on Groww, read ' + (fr.aum_read || '') + '; no AMC portfolio file held' }
+            : { aum_cr: fr.aum, fund: f.fund, date: fr.aumDate, quality: 'Official', source: 'Net assets in the AMC monthly portfolio disclosure (' + fr.aum_disc_file + ')' };
           if (!a) a = A.get(f.fund);
           if (a) {
-            const s = document.createElement('span'); s.textContent = f0(+a.aum_cr) + (fr && fr.moved ? '* ' : ' ');
+            const s = document.createElement('span'); s.textContent = f0(+a.aum_cr) + (fr && fr.aumGroww ? '* ' : ' ');
             s.setAttribute('data-source', 'aum'); s.setAttribute('data-field', 'aum_cr'); s.setAttribute('data-where', 'fund=' + a.fund + '&date=' + a.date);
             const p = document.createElement('span'); p.className = 'pill ' + QCLS(a.quality); p.textContent = { official: 'off', disclosed: 'disc', reported: 'rep' }[QCLS(a.quality)];
             p.title = a.source + ', ' + a.date;
@@ -684,14 +689,16 @@
       const yy = m.t + i * 20;
       svg.append('text').attr('x', m.l - 8).attr('y', yy + 8).attr('dy', '0.32em').attr('text-anchor', 'end').text(p.lab);
       svg.append('rect').attr('x', m.l).attr('y', yy + 2).attr('height', 13).attr('width', Math.max(1, x(p.v) - m.l)).attr('rx', 2).style('fill', CATC[p.r.category] || col(0));
-      svg.append('text').attr('x', x(p.v) + 6).attr('y', yy + 8).attr('dy', '0.32em').text('₹' + f0(p.v) + (p.r.moved ? ' *' : ''));
+      svg.append('text').attr('x', x(p.v) + 6).attr('y', yy + 8).attr('dy', '0.32em').text('₹' + f0(p.v) + (p.r.aumGroww ? ' *' : ''));
     });
   });
   dash.draw('aumnote', (el) => {
     const R = fams(); if (!R) { el.textContent = '—'; return; }
     const sel = R.filter((r) => S.cat === 'all' || r.category === S.cat);
     const moved = sel.filter((r) => r.moved).length;
-    el.textContent = '₹ crore. Latest figure Groww reports for each fund, read ' + readDate() + '; ' + moved + ' of these have moved past the fund\'s 30 Sep 2026 portfolio (marked *), and Groww does not state the month-end. Total ₹' + f0(d3.sum(sel, (r) => r.aum || 0)) + ' cr across ' + sel.filter((r) => r.aum > 0).length + ' funds (₹' + f0(d3.sum(sel, (r) => r.aumSep || 0)) + ' cr in their 30 Sep portfolios). Funds launched after September have no figure yet.';
+    const disc = sel.filter((r) => r.aum > 0 && !r.aumGroww), grw = sel.filter((r) => r.aumGroww);
+    const dates = [...new Set(disc.map((r) => r.aumDate))].sort();
+    el.textContent = '₹ crore. ' + disc.length + ' funds: net assets in the AMC\'s own monthly portfolio disclosure' + (dates.length ? ' (latest file held, ' + dates.map((d) => fmtDate(parseDate(d))).join(', ') + ')' : '') + '. ' + grw.length + ' funds with no AMC file held: the latest figure on Groww, read ' + readDate() + ', month-end not stated (marked *). Total ₹' + f0(d3.sum(sel, (r) => r.aum || 0)) + ' cr across ' + sel.filter((r) => r.aum > 0).length + ' funds.';
   });
 
   // ---------- fills: a colour, or a colour with stripes ('#257de0|45', '#257de0|135') when a hue must repeat ----------
@@ -1077,13 +1084,13 @@
     const R = fams(); if (!R) { el.textContent = '—'; return; }
     const f = R.find((r) => r.amfi_fetched)?.amfi_fetched;
     const moved = R.filter((r) => r.moved).length;
-    el.textContent = 'AUM: the latest figure Groww reports for each fund, read ' + readDate() + '; ' + moved + ' funds have moved past their 30 Sep 2026 portfolio, and Groww does not state the month-end. Fund facts from AMFI summary documents' + (f ? ', fetched ' + fmtDate(parseDate(f)) : '') + '. Rules: SEBI Master Circular, 20 Mar 2026.';
+    el.textContent = 'AUM: net assets in each fund\'s latest monthly portfolio disclosure from the AMC; where no AMC file is held, the latest figure Groww reports (read ' + readDate() + ', month-end not stated). Fund facts from AMFI summary documents' + (f ? ', fetched ' + fmtDate(parseDate(f)) : '') + '. Rules: SEBI Master Circular, 20 Mar 2026.';
   });
   dash.draw('famtiles', (el) => {
     const R = fams(); if (!R) { el.textContent = '—'; return; }
     const live = new Set(R.map((r) => r.category));
     const t = [['Families (SEBI types) with a fund', live.size + ' of ' + CATS.length], ['SIF houses', String(new Set(R.map((r) => r.family)).size)], ['Funds with a NAV', String(R.length)],
-      ['AUM, latest reported (Groww, read ' + readDate() + ')', fcr(d3.sum(R, (r) => r.aum || 0))], ['AUM in 30 Sep 2026 portfolios', fcr(d3.sum(R, (r) => r.aumSep || 0))]];
+      ['AUM, latest (AMC disclosures; Groww where none)', fcr(d3.sum(R, (r) => r.aum || 0))], ['of which from AMC portfolio disclosures', fcr(d3.sum(R.filter((r) => !r.aumGroww), (r) => r.aum || 0))]];
     el.replaceChildren();
     for (const [k, v] of t) { const d = document.createElement('div'); d.className = 'tile'; const s1 = document.createElement('span'); s1.textContent = k; const b = document.createElement('b'); b.textContent = v; d.append(s1, b); el.append(d); }
   });
