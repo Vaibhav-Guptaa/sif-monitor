@@ -85,6 +85,15 @@ def families() -> pd.DataFrame:
         if (ROOT / "data" / "monitor" / "ref" / "amfi_strategies.json").exists() else {"strategies": {}, "fetched": ""}
     by_name = {_nk(r["name"]): r for r in meta["strategies"].values()}
     sc = sc.set_index("code") if len(sc) else sc
+    # AUM from the AMC's own monthly portfolio disclosure: net assets of the latest official file held per fund
+    disc = {}
+    if (OUT / "hold_summary.csv").exists():
+        hs = pd.read_csv(OUT / "hold_summary.csv")
+        hs = hs[(hs["source"] == "official") & hs["aum_cr"].notna()].sort_values("asof")
+        code_of = {v: k for k, v in FUNDID.items()}
+        for _, r in hs.iterrows():
+            if r["fund"] in code_of:
+                disc[code_of[r["fund"]]] = (r["asof"], round(float(r["aum_cr"]), 2), r["file"])
     rows = []
     for _, s_ in st.iterrows():
         a = by_name.get(_nk(s_["scheme"]), {})
@@ -98,6 +107,8 @@ def families() -> pd.DataFrame:
             launch=a.get("launch") or s_.get("first_nav_date", ""), first_nav=s_.get("first_nav_date", ""),
             aum_sep_cr=gv("portfolio_net_assets_cr") if gv("portfolio_date") == "2026-09-30" else "",
             aum_latest_cr=gv("aum_cr"), aum_latest_basis=gv("aum_date"), aum_read=gv("fetched"), portfolio_date=gv("portfolio_date"),
+            aum_disc_cr=disc.get(s_["code"], ("", "", ""))[1], aum_disc_date=disc.get(s_["code"], ("", "", ""))[0],
+            aum_disc_file=disc.get(s_["code"], ("", "", ""))[2],
             benchmark=bench or gv("benchmark"), benchmark_source="AMFI summary document" if bench else ("Groww" if gv("benchmark") else ""),
             objective=re.sub(r"\s+", " ", a.get("objective", "")).strip(),
             allocation=_pick(d, "stated", "allocation") or _pick(d, "asset", "allocation"),
@@ -114,15 +125,32 @@ def families() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def amfi_totals() -> list[tuple]:
+    """AMFI's monthly SIF report (raw/amfi_sif_monthly.csv, from fetch_portfolios.amfi_monthly): AUM at each
+    month-end for all SIFs and for the Hybrid Long-Short category. Month-end date = last day of the month."""
+    import calendar
+    f = RAW / "amfi_sif_monthly.csv"
+    out = []
+    if f.exists():
+        for r in pd.read_csv(f).itertuples():
+            lab = {"Grand Total": "All SIFs", "Hybrid Long-Short Fund": "Hybrid long-short"}.get(r.category)
+            if lab:
+                y, m = map(int, r.month.split("-"))
+                out.append((f"{y}-{m:02d}-{calendar.monthrange(y, m)[1]:02d}", lab, float(r.aum_cr)))
+    return out
+
+
 def industry_totals() -> list[tuple]:
-    """Hand-entered AMFI totals plus months settled by llm_assist.py (web search, checked), hand entries winning."""
-    rows = list(INDUSTRY)
+    """Hand-entered AMFI totals plus months settled by llm_assist.py (web search, checked), hand entries winning.
+    Months in AMFI's own monthly report (amfi_totals) are left out here: they are written as 'Official'."""
+    official = {(d[:7], lab) for d, lab, _ in amfi_totals()}
+    rows = [x for x in INDUSTRY if (x[0][:7], x[1]) not in official]
     have = {(d, lab) for d, lab, _ in rows}
     f = ROOT / "data" / "monitor" / "ref" / "industry_aum.json"
     if f.exists():
         for m, d in json.loads(f.read_text()).items():
             for lab, k in (("All SIFs", "all_sifs_cr"), ("Hybrid long-short", "hybrid_long_short_cr")):
-                if (m, lab) not in have:
+                if (m, lab) not in have and (m[:7], lab) not in official:
                     rows.append((m, lab, d[k]))
     return rows
 
@@ -157,6 +185,9 @@ def main() -> None:
         if k not in have:
             rows.append(dict(fund=k, brand=brands.get(k, k), date="2026-10-15", aum_cr=v, kind="Fund", quality="Reported",
                              source="Aggregator page quoting the AMC factsheet, Oct 2026"))
+    for dt, label, v in amfi_totals():
+        rows.append(dict(fund="", brand=label, date=dt, aum_cr=v, kind="Industry", quality="Official",
+                         source="AMFI monthly SIF report (amfiindia.com/sif/sif-monthly)"))
     for dt, label, v in industry_totals():
         rows.append(dict(fund="", brand=label, date=dt, aum_cr=v, kind="Industry", quality="Reported",
                          source="AMFI monthly SIF data, as reported by 5paisa and Angel One"))
@@ -229,14 +260,25 @@ def monthly(s: pd.DataFrame) -> pd.DataFrame:
         m.loc[i, "net_nonlarge"] = g(r, "net_mid") + g(r, "net_small") + g(r, "net_unclassified")
         if g(r, "s_opt_untyped") > 0.01:
             m.loc[i, "opt_note"] = "options type not disclosed"
+        # an AMC file read by the monitor: its asset buckets too, so they agree with the net equity set above
+        # (the workbook counted Infinity's REITs, listed in Kotak's equity block, as equity in Sep 2026)
+        if r["source"] == "official":
+            m.loc[i, ["gsec", "corp_debt", "treps_cash", "units", "reit"]] = [
+                g(r, "f_gsec"), g(r, "f_corp"), g(r, "f_cash"), g(r, "f_units"), g(r, "f_reit")]
+            if g(r, "aum_cr") > 0:  # AUM: net assets stated in the AMC's own monthly disclosure
+                m.loc[i, "aum_cr"] = g(r, "aum_cr")
         # T-bills vs other money market from line names (the workbook filed some T-bills as CP/CD); total unchanged
-        if abs(g(r, "f_mm") - float(row["tbills"] or 0) - float(row["mm_other"] or 0)) < 0.05:
+        if r["source"] == "official" or abs(g(r, "f_mm") - float(row["tbills"] or 0) - float(row["mm_other"] or 0)) < 0.05:
             tb = min(g(r, "f_mm"), g(r, "f_tbill"))
             m.loc[i, ["tbills", "mm_other"]] = [tb, g(r, "f_mm") - tb]
         m.loc[i, "deriv_ok"] = 1 if deriv else 0
         m.loc[i, "split_source"] = "AMC file" if r["source"] == "official" else "Groww copy of the AMC disclosure"
     # months disclosed after the workbook was made (e.g. Apex Nov 2026): add a row from the monitor's own reading
     names = {str(f).lower(): f for f in m["fund"].unique()}
+    for k, r in s.iterrows():  # funds the workbook never covered (e.g. Eminence, launched Nov 2026)
+        fk = k.split("|")[0]
+        if fk not in names and r["source"] == "official":
+            names[fk] = r["brand"] if "brand" in r.index and isinstance(r["brand"], str) else fk.capitalize()
     have = set(str(a).lower() + "|" + str(b) for a, b in zip(m["fund"], m["month"]))
     add = []
     for k, r in s.iterrows():

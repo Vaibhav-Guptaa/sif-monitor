@@ -3,5 +3,7 @@ __pycache__/
 monitor/site/
 data/monitor/raw/*
 !data/monitor/raw/groww_aum.csv
+!data/monitor/raw/amfi_monthly/
+!data/monitor/raw/amfi_sif_monthly.csv
 data/monitor/out/
 data/monitor/dash/

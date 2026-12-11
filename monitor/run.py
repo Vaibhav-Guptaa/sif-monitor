@@ -1,7 +1,7 @@
 """One command for the whole refresh:  python3 monitor/run.py
 
 1. fetch_nav          AMFI SIF universe + full daily NAV history + benchmarks; Groww NAV cross-check and fill
-2. fetch_portfolios   new official portfolio files where the AMC publishes plain links (Arudha);
+2. fetch_portfolios   new official portfolio files from AMC sites that serve them to scripts (Arudha, iSIF, Infinity, qsif);
                       Groww snapshot of every hybrid fund's latest portfolio and AUM
 3. analytics          returns, volatility, beta, alpha, drawdown, capture
 4. holdings           construction, cap split, concentration, trades
@@ -24,10 +24,14 @@ import importlib  # noqa: E402
 
 if __name__ == "__main__":
     print("1/5 NAVs");          fetch_nav.main()
-    print("2/5 portfolios");    print("   new AMC files:", fetch_portfolios.arudha() or "none")
+    print("2/5 portfolios");    print("   new AMC files:", fetch_portfolios.amc_files() or "none")
     print("   new Groww snapshots:", fetch_portfolios.groww(holdings.FUNDS) or "none")
     print("   new archived snapshots:", fetch_portfolios.wayback(holdings.FUNDS) or "none")
     print("   F&O universe:", fetch_portfolios.fno_universe() or "up to date")
+    try:
+        print("   AMFI monthly SIF report:", fetch_portfolios.amfi_monthly() or "up to date")
+    except Exception as exc:
+        print(f"  ! AMFI monthly SIF report: {exc}")
     fetch_schemes.main()  # AUM of every SIF strategy (Groww) and official facts (AMFI summary documents, weekly)
     print("3/5 analytics");     analytics.main()
     print("4/5 holdings");      holdings.main()

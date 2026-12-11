@@ -1,7 +1,10 @@
 """Download new official monthly portfolio files where the AMC publishes plain links.
 
-Automated today: Arudha (arudhasif.com/downloads/ links every monthly file). The other AMCs serve files through
-JavaScript apps or token-gated APIs, so their files are added by hand to data/monitor/portfolios/<fund>/ as
+Automated today (amc_files()): Arudha (plain links on arudhasif.com/downloads/), iSIF (ICICI's public downloads API),
+Infinity (Kotak's public forms API), qsif, Prism, Platinum and Eminence (each disclosure page's own list), Titanium
+(half-yearly full portfolio, plain links); the pages are the ones AMFI lists
+at amfiindia.com/sif/sif-online-center/portfolio-disclosure. The others block scripts, use token-gated APIs or load
+their lists in the browser, so their files are added by hand to data/monitor/portfolios/<fund>/ as
 <fund>_hybrid_<YYYY-MM>.xlsx (see monitor/README.md for each AMC's page).
 
 groww() snapshots every hybrid fund's latest portfolio and AUM from Groww's scheme record (same AMFI code) into
@@ -66,6 +69,329 @@ def arudha() -> list[str]:
             continue
         dest.write_bytes(data)
         got.append(dest.name)
+    return got
+
+
+def _post_json(url: str, body: dict) -> dict:
+    import urllib.request
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
+                                 headers={"User-Agent": S.UA, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read())
+
+
+def isif() -> list[str]:
+    """iSIF (ICICI Prudential): the downloads page (linked from AMFI's SIF portfolio-disclosure page) lists files
+    through the site's public API: POST nms/v1/downloads/files with the 'Monthly Portfolio Disclosures'
+    sub-category id. Each month is a zip with one workbook per strategy; the hybrid one is kept."""
+    import io
+    import zipfile
+    from urllib.parse import unquote
+    body = {"categoryId": "e8b2e4cf-cf3b-29f1-6afe-7e7a25c3014b", "schemeCategory": "", "userType": "Investor",
+            "fileType": "All", "page": "1", "size": "50", "filter": []}
+    files = (_post_json("https://apimf.icicipruamc.com/sif/nms/v1/downloads/files", body).get("success") or {}) \
+        .get("data", {}).get("files") or []
+    out = PORT / "isif"
+    out.mkdir(parents=True, exist_ok=True)
+    got = []
+    for f in files:
+        ym = datetime.fromtimestamp(f["fileDate"] / 1000 + 19800).strftime("%Y-%m")  # fileDate: IST midnight
+        dest = out / f"isif_hybrid_{ym}.xlsx"
+        if dest.exists() or not f.get("url"):
+            continue
+        data = S.get("https://www.icicipruamc.com/blob" + quote(unquote(f["url"]), safe="/"))
+        if not data.startswith(b"PK"):
+            print(f"  ! iSIF {ym}: not a zip")
+            continue
+        z = zipfile.ZipFile(io.BytesIO(data))
+        hy = [n for n in z.namelist() if re.search(r"hybrid", n, re.I) and n.lower().endswith(".xlsx")]
+        if not hy:
+            print(f"  ! iSIF {ym}: no hybrid workbook in {z.namelist()}")
+            continue
+        dest.write_bytes(z.read(hy[0]))
+        got.append(dest.name)
+    return got
+
+
+def infinity() -> list[str]:
+    """Infinity (Kotak Mahindra): infinitysif.kotakmf.com lists documents through its public forms API; header 15 is
+    'Portfolio' (Infinity discloses every two months: Jul, Sep, Nov 2026). Files are on vatseelabs-s3.kotakmf.com.
+    Old .xls files are converted with LibreOffice when it is installed."""
+    d = json.loads(S.get("https://infinitysif.kotakmf.com/sif/kotakapi/sif-forms/user/getsubheaderList/15"))
+    out = PORT / "infinity"
+    out.mkdir(parents=True, exist_ok=True)
+    got = []
+    for x in d.get("subHeaderList") or []:
+        m = re.search(r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(20\d\d)", x.get("subHeaderTitle", ""), re.I)
+        if not m or not x.get("content"):
+            continue
+        ym = f"{m.group(2)}-{MONTHS[m.group(1).lower()]:02d}"
+        dest = out / f"infinity_hybrid_{ym}.xlsx"
+        if dest.exists():
+            continue
+        data = S.get("https://vatseelabs-s3.kotakmf.com/" + quote(x["content"], safe="/"))
+        if data.startswith(b"PK"):
+            dest.write_bytes(data)
+            got.append(dest.name)
+        elif data.startswith(b"\xd0\xcf\x11\xe0"):  # legacy .xls
+            import shutil
+            import subprocess
+            import tempfile
+            exe = shutil.which("soffice") or shutil.which("libreoffice")
+            if not exe:
+                print(f"  ! Infinity {ym}: .xls file and no LibreOffice to convert it")
+                continue
+            with tempfile.TemporaryDirectory() as td:
+                src = Path(td) / "in.xls"
+                src.write_bytes(data)
+                subprocess.run([exe, "--headless", "--convert-to", "xlsx", "--outdir", td, str(src)],
+                               check=True, capture_output=True, timeout=180)
+                dest.write_bytes((Path(td) / "in.xlsx").read_bytes())
+            got.append(dest.name)
+        else:
+            print(f"  ! Infinity {ym}: not a spreadsheet")
+    return got
+
+
+def qsif() -> list[str]:
+    """qsif (quant): the statutory-disclosures page loads its 'MONTHLY PORTFOLIO' list from a page method
+    (POST statutorydisclosures.aspx/displaydisclouser, one call per year). One workbook holds every qsif strategy;
+    holdings.parse_official picks the hybrid sheet."""
+    out = PORT / "qsif"
+    out.mkdir(parents=True, exist_ok=True)
+    got = []
+    for yr in sorted({str(date.today().year - 1), str(date.today().year)}):
+        html = _post_json("https://www.qsif.com/statutorydisclosures.aspx/displaydisclouser",
+                          {"id": yr, "cat": "MONTHLY PORTFOLIO"}).get("d") or ""
+        for href, text in re.findall(r'href=["\']([^"\']+\.xlsx)["\'][^>]*>(.*?)</a>', html, re.S | re.I):
+            m = re.search(r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(20\d\d)",
+                          re.sub(r"<[^>]+>", " ", text), re.I)
+            if not m:
+                continue
+            ym = f"{m.group(2)}-{MONTHS[m.group(1).lower()]:02d}"
+            dest = out / f"qsif_hybrid_{ym}.xlsx"
+            if dest.exists():
+                continue
+            data = S.get("https://www.qsif.com" + quote(href if href.startswith("/") else "/" + href, safe="/"))
+            if not data.startswith(b"PK"):
+                print(f"  ! qsif {ym}: not an xlsx")
+                continue
+            dest.write_bytes(data)
+            got.append(dest.name)
+    return got
+
+
+def prism() -> list[str]:
+    """Prism (Jio BlackRock): the monthly-portfolio page fills its list from a Next.js server action
+    (getDisclosureL3Data), called with the fiscal year ('FI2026-2027') and month name, exactly as the page's own
+    dropdowns do. The action id is read from the page's scripts each run, so a site redeploy does not break it."""
+    import urllib.request
+    page = "https://www.jioblackrockamc.com/prismsif/statutory-disclosure/disclosures/monthly-portfolio-disclosure"
+    html = S.get(page).decode("utf-8", "replace")
+    aid = None
+    for js in dict.fromkeys(re.findall(r'/_next/static/chunks/[^"]+\.js', html)):
+        t = S.get("https://www.jioblackrockamc.com" + js).decode("utf-8", "replace")
+        m = re.search(r'createServerReference\)\("([0-9a-f]{20,})"[^;]{0,120}"getDisclosureL3Data"', t)
+        if m:
+            aid = m.group(1)
+            break
+    if not aid:
+        raise RuntimeError("Prism: list action not found in the page scripts")
+    out = PORT / "prism"
+    out.mkdir(parents=True, exist_ok=True)
+    today, got = date.today(), []
+    fy0 = today.year if today.month >= 4 else today.year - 1
+    for fy in (fy0 - 1, fy0):
+        for mon in ("April", "May", "June", "July", "August", "September", "October", "November", "December",
+                    "January", "February", "March"):
+            body = json.dumps(["monthly-portfolio-disclosure", {"year": f"FI{fy}-{fy + 1}", "month": mon}, "SIF"])
+            req = urllib.request.Request(page, data=body.encode(), method="POST", headers={
+                "User-Agent": S.UA, "Next-Action": aid, "Accept": "text/x-component",
+                "Content-Type": "text/plain;charset=UTF-8"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                txt = r.read().decode("utf-8", "replace")
+            line = next((l[2:] for l in txt.splitlines() if l.startswith("1:")), "")
+            for d in (json.loads(line).get("data") or []) if line else []:
+                m = re.search(r"(\d{2})-(\d{2})-(20\d\d)$", d.get("title", ""))
+                url = (d.get("file") or {}).get("url", "")
+                if not m or "hybrid" not in d.get("title", "").lower() or not url.endswith((".xlsx", ".xls")):
+                    continue
+                ym = f"{m.group(3)}-{m.group(2)}"
+                dest = out / f"prism_hybrid_{ym}.xlsx"
+                if dest.exists():
+                    continue
+                data = S.get(url)
+                if not data.startswith(b"PK"):
+                    print(f"  ! prism {ym}: not an xlsx")
+                    continue
+                dest.write_bytes(data)
+                got.append(dest.name)
+            time.sleep(0.3)
+    return got
+
+
+def titanium() -> list[str]:
+    """Titanium (Tata): the statutory-disclosures page carries plain links. Monthly files are top-10 holdings only;
+    the full portfolio is the half-yearly file ('Half Yearly Portfolio-SIF as on 31st March 2026.xlsx')."""
+    from urllib.parse import unquote
+    html = S.get("https://www.tatamutualfund.com/titanium-sif/statutory-disclosures").decode("utf-8", "replace")
+    out = PORT / "titanium"
+    out.mkdir(parents=True, exist_ok=True)
+    got = []
+    for url in dict.fromkeys(re.findall(r'https://www\.tatamutualfund\.com/system/files/[^"\\ ]+\.xlsx?', html, re.I)):
+        name = unquote(url.rsplit("/", 1)[-1])
+        if not re.search(r"half\s*yearly\s*portfolio", name, re.I):
+            continue
+        m = re.search(r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\W*(20\d\d)", name, re.I)
+        if not m:
+            continue
+        ym = f"{m.group(2)}-{MONTHS[m.group(1).lower()]:02d}"
+        dest = out / f"titanium_hybrid_{ym}.xlsx"
+        if dest.exists():
+            continue
+        data = S.get(url)
+        if not data.startswith(b"PK"):
+            print(f"  ! titanium {ym}: not an xlsx")
+            continue
+        dest.write_bytes(data)
+        got.append(dest.name)
+    return got
+
+
+def amfi_monthly() -> list[str]:
+    """AMFI's monthly SIF report (amfiindia.com/sif/sif-monthly): one .xls per month with each SIF category's schemes,
+    folios, funds mobilised, redemptions, net flow, AUM and average AUM (Rs crore), plus the month's new schemes.
+    Saves new months to raw/amfi_monthly/ and rebuilds raw/amfi_sif_monthly.csv (one row per month and category)."""
+    import subprocess
+    import openpyxl
+    html = S.get("https://www.amfiindia.com/sif/sif-monthly").decode("utf-8", "replace")
+    out = ROOT / "data" / "monitor" / "raw" / "amfi_monthly"
+    out.mkdir(parents=True, exist_ok=True)
+    got = []
+    for mon, yr in sorted(set(re.findall(r"sif_am([a-z]{3})(20\d\d)repo\.xls", html))):
+        ym = f"{yr}-{MONTHS[mon]:02d}"
+        dest = out / f"amfi_sif_{ym}.xls"
+        if dest.exists():
+            continue
+        data = S.get(f"https://portal.amfiindia.com/spages/sif_am{mon}{yr}repo.xls")
+        if not data.startswith(b"\xd0\xcf\x11\xe0") and not data.startswith(b"PK"):
+            print(f"  ! AMFI monthly {ym}: not a spreadsheet")
+            continue
+        dest.write_bytes(data)
+        got.append(dest.name)
+    rows = []
+    for x in sorted(out.glob("amfi_sif_*.xls")):
+        xl = x.with_suffix(".xlsx")
+        if not xl.exists() or xl.stat().st_mtime < x.stat().st_mtime:
+            try:  # LibreOffice converts .xls; where it is missing (CI) the month waits for a local run
+                subprocess.run(["soffice", "--headless", "--convert-to", "xlsx", "--outdir", str(out), str(x)],
+                               capture_output=True, timeout=120)
+            except (FileNotFoundError, subprocess.TimeoutExpired):
+                print(f"  ? AMFI monthly {x.stem}: no LibreOffice to convert the .xls")
+        if not xl.exists():
+            continue
+        ws = openpyxl.load_workbook(xl, data_only=True).worksheets[0]
+        group = ""
+        for r in ws.iter_rows(values_only=True):
+            r = [c for c in r]
+            a, b = str(r[0] or "").strip(), str(r[1] or "").strip() if len(r) > 1 else ""
+            if a in ("A", "B", "C", "D") and b:
+                group = re.sub(r"\s+", " ", b)
+                continue
+            nums = [c for c in r[2:11]] if len(r) > 10 else []
+            if b and len(nums) == 9 and all(isinstance(c, (int, float)) or str(c).replace(".", "", 1).replace("-", "", 1).isdigit() for c in nums[:8]):
+                f = [float(c) for c in nums]
+                cat = re.sub(r"\s+", " ", b)
+                rows.append(dict(month=x.stem[-7:], group="All" if cat.lower().startswith("grand total") else group,
+                                 category=cat, schemes=int(f[0]),
+                                 folios=int(f[1]), mobilised_cr=round(f[2], 2), redeemed_cr=round(f[3], 2),
+                                 net_flow_cr=round(f[4], 2), aum_cr=round(f[5], 2), avg_aum_cr=round(f[6], 2)))
+            elif a.lower().startswith("grand total") and len(r) > 9:
+                f = [float(c or 0) for c in r[1:10]]
+                rows.append(dict(month=x.stem[-7:], group="All", category="Grand Total", schemes=int(f[0]),
+                                 folios=int(f[1]), mobilised_cr=round(f[2], 2), redeemed_cr=round(f[3], 2),
+                                 net_flow_cr=round(f[4], 2), aum_cr=round(f[5], 2), avg_aum_cr=round(f[6], 2)))
+    if rows:
+        with open(ROOT / "data" / "monitor" / "raw" / "amfi_sif_monthly.csv", "w", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+            w.writeheader()
+            w.writerows(rows)
+    return got
+
+
+def platinum() -> list[str]:
+    """Platinum (Mirae Asset): the site's downloads page fills its lists from a public JSON call
+    (/api/sif-dynamic-get?endpoint=download-forms-sub?mainLink=regulatory&sideLink=portfolio). One workbook per
+    month (sheet SIFLS); the date is in each label ('... 30th November , 2026')."""
+    url = ("https://platinumsif.miraeassetmf.co.in/api/sif-dynamic-get?endpoint="
+           + quote("download-forms-sub?mainLink=regulatory&sideLink=portfolio&pageNo=1&NoOfRows=100", safe="") + "&noCache=true")
+    d = json.loads(S.get(url))
+    out = PORT / "platinum"
+    out.mkdir(parents=True, exist_ok=True)
+    got = []
+    for ch in d.get("children") or []:
+        for f in ch.get("forms") or []:
+            m = re.search(r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\W*(20\d\d)", f.get("label", ""), re.I)
+            link = f.get("link", "")
+            if not m or "hybrid" not in f.get("label", "").lower() or not link.endswith(".xlsx"):
+                continue
+            dest = out / f"platinum_hybrid_{m.group(2)}-{MONTHS[m.group(1).lower()]:02d}.xlsx"
+            if dest.exists():
+                continue
+            data = S.get(link)
+            if data.startswith(b"PK"):
+                dest.write_bytes(data)
+                got.append(dest.name)
+    return got
+
+
+def eminence() -> list[str]:
+    """Eminence (AlphaGrep): the disclosures page reads docs/portfolio/files.json, a plain list keyed '01_MM_YYYY'
+    -> file name (.xls). Converted to .xlsx with LibreOffice (missing in CI: the month waits for a local run)."""
+    import subprocess
+    import tempfile
+    base = "https://www.eminencesif.ai/docs/portfolio/"
+    files = json.loads(S.get(base + "files.json"))
+    out = PORT / "eminence"
+    out.mkdir(parents=True, exist_ok=True)
+    got = []
+    for key, names in files.items():
+        m = re.match(r"\d{2}_(\d{2})_(20\d\d)$", key)
+        if not m:
+            continue
+        dest = out / f"eminence_hybrid_{m.group(2)}-{m.group(1)}.xlsx"
+        if dest.exists():
+            continue
+        name = names[0] if isinstance(names, list) else names
+        data = S.get(base + quote(name))
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / ("in" + Path(name).suffix.lower())
+            src.write_bytes(data)
+            if src.suffix == ".xlsx":
+                dest.write_bytes(data)
+            else:
+                try:
+                    subprocess.run(["soffice", "--headless", "--convert-to", "xlsx", "--outdir", td, str(src)],
+                                   capture_output=True, timeout=120)
+                except (FileNotFoundError, subprocess.TimeoutExpired):
+                    print(f"  ? eminence {dest.stem}: no LibreOffice to convert the .xls")
+                    continue
+                conv = Path(td) / "in.xlsx"
+                if conv.exists():
+                    dest.write_bytes(conv.read_bytes())
+        if dest.exists():
+            got.append(dest.name)
+    return got
+
+
+def amc_files() -> list[str]:
+    """Every automated AMC source; one failing source does not stop the others."""
+    got = []
+    for fn in (arudha, isif, infinity, qsif, prism, titanium, platinum, eminence):
+        try:
+            got += fn()
+        except Exception as exc:
+            print(f"  ! {fn.__name__}: {exc}")
     return got
 
 

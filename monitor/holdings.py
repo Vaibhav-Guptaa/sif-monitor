@@ -5,8 +5,9 @@ Sources, in order of preference (each output row says which one it used):
                 quantity, market value in Rs lakh, % to net assets). SEBI makes it mandatory as at the end of every
                 alternate month (May, Jul, Sep, Nov, Jan, Mar), on the AMC's and AMFI's sites within 10 calendar days;
                 some AMCs (Arudha, Altiva) publish monthly. Files live in data/monitor/portfolios/<fund>/, named
-                <fund>_hybrid_<YYYY-MM>.xlsx. Arudha's are downloaded automatically (fetch_portfolios.py); for the
-                rest, drop the AMC's file in that folder.
+                <fund>_hybrid_<YYYY-MM>.xlsx. Arudha's, iSIF's, Infinity's and qsif's are downloaded automatically
+                (fetch_portfolios.py); for the rest, drop the AMC's file in that folder. ICICI (iSIF) and Kotak
+                (Infinity) layouts have their own readers, parse_icici() and parse_kotak().
   2. groww      Groww's scheme record (JSON, same AMFI code), snapshotted by fetch_portfolios.groww() into
                 data/monitor/portfolios/<fund>/groww_<date>.json: every line of the latest disclosed portfolio with
                 market value (Rs cr) and % of NAV, plus AUM. No ISINs, quantities or debt ratings, so no trades.
@@ -343,8 +344,365 @@ def num(x):
         return None
 
 
+ASOF_RX = re.compile(r"(?:as on|nav to|period ended)\s+([0-9]{1,2}(?:st|nd|rd|th)?[ /-][A-Za-z0-9]+[ /,-]+\d{4}|[A-Za-z]{3,9}\s*\d{1,2}\s*,\s*\d{4})",
+                     re.I)
+
+
+def _asof(texts) -> str | None:
+    """First date found after 'as on' / 'NAV To' / 'period ended' in the given cell texts."""
+    for t in texts:
+        m = ASOF_RX.search(str(t))
+        if not m:
+            continue
+        s = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", m.group(1).strip().rstrip("."), flags=re.I)
+        s = re.sub(r"\s*,\s*", ", ", s)
+        for fmt in ("%d %B, %Y", "%d %B %Y", "%d/%m/%Y", "%d-%m-%Y", "%d-%b-%Y", "%b %d, %Y", "%B %d, %Y"):
+            try:
+                return datetime.strptime(s, fmt).date().isoformat()
+            except ValueError:
+                pass
+    return None
+
+
+ICICI_SEC = [  # heading text -> section, for ICICI Prudential's layout (iSIF)
+    (r"stock options?|index options?", "opt"), (r"stock futures?|index futures?|stock / index futures", "fut"),
+    (r"^equity", "equity"), (r"government securit|state development", "gsec"),
+    (r"debentures|bonds|securiti[sz]ed|debt instruments|zero coupon|privately placed", "debt"),
+    (r"treasury bill", "tbill"), (r"money market|certificate of deposit|commercial paper", "mm"),
+    (r"reit|invit|investment trust", "reit"), (r"mutual fund|alternative investment fund", "mf"),
+    (r"^others$|deposits", "cash"),
+]
+
+
+def parse_icici(rows: list[tuple], path: Path, fund: str) -> dict:
+    """ICICI Prudential (iSIF): section headings carry their subtotal, so a heading is a row with no ISIN and no
+    quantity. Options and short futures sit in the equity block ('Stock options', 'Stock Future'), signed, with
+    % to NAV as a fraction. Long stock/index futures are listed after 'Total Net Assets' ('Details of Stock
+    Future / Index Future', Note 1). TREPS, cash margin and net current assets are single rows with no quantity."""
+    h, col = find_header(rows)
+    asof = _asof(c for r in rows[:6] for c in r if isinstance(c, str))
+    lines, section, net_assets, tail = [], None, None, False
+    for r in rows[h + 1:]:
+        name = r[col["name"]] if col["name"] < len(r) else None
+        if name is None or not str(name).strip():
+            continue
+        name = str(name).strip()
+        low = name.lower()
+        if low.startswith("total net assets"):
+            net_assets = num(r[col["mv"]])
+            tail = True
+            continue
+        if tail:
+            if low.startswith("details of stock future"):
+                section = "fut"
+            elif low.startswith(("note", "notes", "interest rate swap")):
+                section = None if low.startswith("note") else "irs_tail"
+            elif section == "fut" and num(r[col["qty"]]) is not None:
+                lines.append(dict(name=name, isin="", ind=str(r[col["ind"]] or "").strip(), qty=num(r[col["qty"]]),
+                                  mv_lakh=num(r[col["mv"]]), pct=num(r[col["pct"]]), section="fut"))
+            if low.startswith("notes"):
+                break
+            continue
+        isin = str(r[col["isin"]] or "").strip() if "isin" in col else ""
+        qty = num(r[col["qty"]]) if "qty" in col else None
+        pct, mv = num(r[col["pct"]]), num(r[col["mv"]])
+        cashlike = re.search(r"treps|tri-?party|reverse repo|cash margin|net current|net receivable", low)
+        if not isin and qty is None and not cashlike:  # heading (with or without a subtotal)
+            for rx, sec in ICICI_SEC:
+                if re.search(rx, low):
+                    section = sec
+                    break
+            continue
+        if pct is None and mv is None:
+            continue
+        sec = ("treps" if re.search(r"treps|tri-?party|reverse repo", low) else "cash") if cashlike else section
+        lines.append(dict(name=name, isin=isin if re.match(r"^IN[A-Z0-9]{10}$", isin) else "",
+                          ind=str(r[col["ind"]] or "").strip() if "ind" in col else "", qty=qty, mv_lakh=mv, pct=pct,
+                          section=sec))
+    seen = {(underlying_name(l["name"]).lower(), l["qty"]) for l in lines if l["section"] == "fut" and l["qty"]}
+    lines = [l for i, l in enumerate(lines) if not (l["section"] == "fut" and l["qty"] and
+             sum(1 for x in lines[:i] if x["section"] == "fut" and (underlying_name(x["name"]).lower(), x["qty"]) ==
+                 (underlying_name(l["name"]).lower(), l["qty"])))]  # a future listed twice counts once
+    scale = 100.0 if sum(abs(l["pct"] or 0) for l in lines) < 5 else 1.0
+    for l in lines:
+        l["pct"] = (l["pct"] or 0) * scale
+    return dict(fund=fund, asof=asof, net_assets_cr=(net_assets or 0) / 100, lines=[classify(l) for l in lines],
+                source="official", file=path.name)
+
+
+KOTAK_SEC = [  # heading text -> section, for Kotak Mahindra's layout (Infinity)
+    (r"^futures", "fut"), (r"^equity", "equity"), (r"mutual fund", "mf"),
+    (r"investment trust|^reit|^invit", "reit"), (r"treasury bill", "tbill"),
+    (r"money market|commercial paper|certificate of dep", "mm"), (r"government securit|state development", "gsec"),
+    (r"debt instrument|debentures|bonds|securiti[sz]ed", "debt"), (r"triparty|treps|reverse repo|cblo", "treps"),
+]
+
+
+def parse_kotak(rows: list[tuple], path: Path, fund: str) -> dict:
+    """Kotak Mahindra (Infinity): headings in columns A-B, instrument names in column C (column B holds a sub-type
+    such as REIT, TB, CD or a coupon), % to net assets in percent. Futures are in the main table, signed.
+    Options are only in the notes: (9) hedging positions through put options = puts bought; (10) other than hedging
+    positions through options = options written (Kotak gives no long/short; all of Infinity's options on Groww's
+    30 Sep 2026 copy are written). Each note line gives underlying, call or put and contracts, not % of NAV, so
+    option lines get a negligible premium (0.0001% of NAV), as for Apex's notes."""
+    hdr = next(i for i, r in enumerate(rows[:10]) if r and str(r[0] or "").strip().lower().startswith("name of instrument"))
+    H = [str(c or "").lower() for c in rows[hdr]]
+    ci = {k: next(j for j, c in enumerate(H) if s in c) for k, s in
+          (("isin", "isin"), ("ind", "industry"), ("qty", "quantity"), ("mv", "market value"), ("pct", "% to net"))}
+    lines, section, net_assets, end = [], None, None, len(rows)
+    for k, r in enumerate(rows[hdr + 1:], start=hdr + 1):
+        r = tuple(r) + (None,) * 10
+        a, b, c = (str(x).strip() if x is not None else "" for x in r[:3])
+        pct, mv = num(r[ci["pct"]]), num(r[ci["mv"]])
+        if str(r[4] or "").strip().lower() == "grand total":
+            net_assets, end = mv, k
+            break
+        if str(r[4] or "").strip().lower() == "total":
+            continue
+        if c:  # an instrument
+            if pct is None and mv is None:
+                continue
+            sec = ("reit" if b.upper() in ("REIT", "INVIT") else
+                   "treps" if re.search(r"triparty|tri-party|treps|reverse repo|cblo", c, re.I) else
+                   "cash" if re.search(r"margin|net current|net receivable|payable", c, re.I) else section)
+            isin = str(r[ci["isin"]] or "").strip()
+            lines.append(dict(name=c, isin=isin if re.match(r"^IN[A-Z0-9]{10}$", isin) else "",
+                              ind=str(r[ci["ind"]] or "").strip(), qty=num(r[ci["qty"]]), mv_lakh=mv, pct=pct, section=sec))
+            continue
+        text = a or b
+        if not text:
+            continue
+        if pct is not None or mv is not None:  # single-row item, e.g. Net Current Assets/(Liabilities), TREPS
+            sec = "treps" if re.search(r"treps|triparty|tri-party|reverse repo", text, re.I) else "cash"
+            lines.append(dict(name=text, isin="", ind="", qty=None, mv_lakh=mv, pct=pct, section=sec))
+            continue
+        for rx, sec in KOTAK_SEC:
+            if re.search(rx, text, re.I):
+                section = sec
+                break
+    asof, osec = None, None
+    for r in rows[end:]:
+        r = tuple(r) + (None,) * 10
+        texts = [str(x) for x in r if x is not None and str(x).strip()]
+        if not texts:
+            continue
+        asof = asof or _asof(texts)
+        t = " ".join(texts[:2])
+        if re.search(r"positions through (put )?options", t, re.I):
+            osec = "bought" if re.search(r"^\s*\d*\s*hedging positions through put", t, re.I) else "written"
+            continue
+        if re.search(r"positions through futures|portfolio turnover", t, re.I):
+            osec = None
+            continue
+        typ = str(r[3] or "").strip().lower()
+        if osec and typ in ("call", "put"):
+            under = re.split(r"\s+-\s+", str(r[2]).strip())[0]
+            lines.append(dict(name=f"{under} {typ.title()} Option", isin="", ind="", qty=num(r[4]), mv_lakh=None,
+                              pct=1e-4 * (-1 if osec == "written" else 1), section="opt"))
+    for l in lines:  # a line with a market value but a blank % cell: % from net assets
+        if l["pct"] is None:
+            l["pct"] = 100 * l["mv_lakh"] / net_assets if net_assets and l["mv_lakh"] is not None else 0.0
+    return dict(fund=fund, asof=asof, net_assets_cr=(net_assets or 0) / 100, lines=[classify(l) for l in lines],
+                source="official", file=path.name)
+
+
+PRISM_SEC = [  # heading text -> section, for Jio BlackRock's layout (Prism)
+    (r"^(index|stock) options?", "opt"), (r"^(index|stock) futures?", "fut"), (r"^equity", "equity"),
+    (r"government securit|state development", "gsec"), (r"treasury bill", "tbill"),
+    (r"money market|certificate of deposit|commercial paper", "mm"),
+    (r"debentures|bonds|securiti[sz]ed|debt instruments|zero coupon", "debt"),
+    (r"real estate investment|infrastructure investment|reit|invit", "reit"), (r"mutual fund", "mf"),
+]
+
+
+def parse_prism(rows: list[tuple], path: Path, fund: str) -> dict:
+    """Jio BlackRock (Prism): options sit in the main table under 'Index Options' / 'Stock Options', signed
+    (bought positive, written negative), inside the 100%. TREPS, margin and net receivables are single rows with
+    no heading. Futures are in a separate 'Derivatives' table after 'Grand Total' (columns: name, Long/Short,
+    industry, quantity, value, % to net assets), outside the 100%."""
+    h, col = find_header(rows)
+    asof = _asof(c for r in rows[:6] for c in r if isinstance(c, str))
+    lines, section, net_assets, k = [], None, None, h + 1
+    while k < len(rows):
+        r = tuple(rows[k]) + (None,) * 10
+        k += 1
+        name = str(r[col["name"]] or "").strip()
+        low = name.lower()
+        if not name:
+            continue
+        if low.startswith("grand total"):
+            net_assets = num(r[col["mv"]])
+            break
+        if low.startswith(("sub total", "subtotal", "total", "(b) unlisted", "(b) privately")):
+            continue
+        isin = str(r[col["isin"]] or "").strip() if "isin" in col else ""
+        qty, mv, pct = num(r[col["qty"]]), num(r[col["mv"]]), num(r[col["pct"]])
+        if mv is None and pct is None:  # heading
+            for rx, sec in PRISM_SEC:
+                if re.search(rx, low):
+                    section = sec
+                    break
+            continue
+        sec = ("treps" if re.search(r"treps|tri-?party|reverse repo", low) else
+               "cash" if re.search(r"margin|net receivable|net current|payable", low) else section)
+        lines.append(dict(name=name, isin=isin if re.match(r"^IN[A-Z0-9]{10}$", isin) else "",
+                          ind=str(r[col["ind"]] or "").strip() if "ind" in col else "", qty=qty, mv_lakh=mv, pct=pct,
+                          section=sec))
+    # the derivatives table after Grand Total: futures only (options are already in the main table)
+    hdr = next((i for i in range(k, len(rows)) if rows[i] and any("long / short" in str(c or "").lower() for c in rows[i])), None)
+    if hdr is not None:
+        H = [str(c or "").lower() for c in rows[hdr]]
+        ci = {key: next(j for j, c in enumerate(H) if s in c) for key, s in
+              (("name", "name of"), ("ls", "long / short"), ("ind", "industry"), ("qty", "quantity"), ("mv", "value"),
+               ("pct", "net asset"))}
+        for r in rows[hdr + 1:]:
+            r = tuple(r) + (None,) * 10
+            name = str(r[ci["name"]] or "").strip()
+            low = name.lower()
+            if low.startswith("total") or low.startswith("*") or low.startswith("("):
+                break
+            ls = str(r[ci["ls"]] or "").strip().lower()
+            if ls not in ("long", "short"):
+                continue
+            sign = -1 if ls == "short" else 1
+            qty, mv, pct = num(r[ci["qty"]]), num(r[ci["mv"]]), num(r[ci["pct"]])
+            lines.append(dict(name=name, isin="", ind=str(r[ci["ind"]] or "").strip(),
+                              qty=sign * abs(qty or 0), mv_lakh=sign * abs(mv or 0), pct=sign * abs(pct or 0),
+                              section="fut"))
+    scale = 100.0 if sum(abs(l["pct"] or 0) for l in lines) < 5 else 1.0
+    for l in lines:
+        l["pct"] = (l["pct"] or 0) * scale
+    lines = [classify(l) for l in lines]
+    _match_abbrev(lines)
+    return dict(fund=fund, asof=asof, net_assets_cr=(net_assets or 0) / 100, lines=lines,
+                source="official", file=path.name)
+
+
+def _match_abbrev(lines: list[dict]) -> None:
+    """Futures and options named with NSE's contract abbreviations ('Life Insurance Corpora', 'Ultra Tech Cement
+    Ltd', 'Steel Author Of Ind Ltd', 'Hdfc Life Insurance Coltd') are pointed at the one equity line in the same
+    file whose name they abbreviate: every word a prefix of the matching word, or the whole name, spaces removed,
+    a prefix. Left alone when no line or more than one line fits."""
+    def words(n):
+        w = re.sub(r"[^a-z0-9 ]", " ", n.lower()).split()
+        w = [re.sub(r"ltd$", "", x) for x in w if x not in ("ltd", "limited", "the")]
+        return [x for x in w if x]
+    eq = [l["name"] for l in lines if l["kind"] == "EQ"]
+    keys = {ukey(n) for n in eq}
+    for l in lines:
+        if l["kind"] not in ("FUT", "OPT") or ukey(l["under"]) in keys:
+            continue
+        fw = words(l["under"])
+        if len("".join(fw)) < 6:
+            continue
+        hits = [n for n in eq if (len(fw) <= len(words(n)) and all(b.startswith(a) for a, b in zip(fw, words(n))))
+                or "".join(words(n)).startswith("".join(fw))]
+        if len(set(hits)) == 1:
+            l["under"] = hits[0]
+
+
+TATA_SEC = [  # heading text -> section, for Tata's half-yearly layout (Titanium)
+    (r"stock future|index future", "fut"), (r"stock option|index option", "opt"), (r"^equity", "equity"),
+    (r"real estate investment|infrastructure investment|reit|invit", "reit"),
+    (r"government securities", "gsec"), (r"debentures|bonds", "debt"), (r"money market", "mm"),
+]
+
+
+def parse_tata(rows: list[tuple], path: Path, fund: str) -> dict:
+    """Tata (Titanium). Monthly portfolio from Jan 2026 (alternate months) and the half-yearly file: columns name,
+    yield, industry/rating, ISIN, quantity, market value, % to NAV. The name column is read from the header (from
+    Jul 2026 column A is an index link and names are in B). Market value is in Rs lakh, or in rupees where the header
+    says 'MKT VAL(Rs.)' / 'MKT VAL' (Jan, May 2026). Derivative rows carry a Long/Short or Call/Put Option cell and
+    sometimes no ISIN, so they are read from that cell onwards: quantity, value, % (the last three numbers). May 2026
+    states options at notional value; where the other lines already add to 100%, options keep only their sign
+    (0.0001% of NAV), as for Apex. Repo and net current assets are single rows. Ends at 'Net Assets'."""
+    asof = _asof(c for r in rows[:14] for c in r if isinstance(c, str))
+    if asof is None:
+        for r in rows[:14]:
+            for c in r:
+                m = re.search(r"as on\s+(\d{1,2})-(\d{1,2})-(\d{2})\b", str(c or ""), re.I)
+                if m:
+                    asof = f"20{m.group(3)}-{int(m.group(2)):02d}-{int(m.group(1)):02d}"
+    hdr = next((i for i, r in enumerate(rows[:30]) if any(isinstance(c, str) and "NAME OF THE INSTRUMENT" in c.upper()
+                                                           for c in r)), 0)
+    H = [str(c or "").upper() for c in rows[hdr]]
+    nc = next((j for j, c in enumerate(H) if "NAME OF THE INSTRUMENT" in c), 0)
+    mvh = next((c for c in H if "MKT VAL" in c), "")
+    unit = 1.0 if ("LAC" in mvh or "LAKH" in mvh) else 1e-5  # Rs -> Rs lakh
+    lines, section, net_assets = [], None, None
+    for r in rows[hdr + 1:]:
+        cells = list(r) + [None] * 4
+        name = str(cells[nc] or "").strip()
+        low = name.lower()
+        if not name:
+            continue
+        nums = [num(c) for c in cells[nc + 1:] if num(c) is not None]
+        if low.startswith("net assets"):
+            net_assets = nums[0] * unit if nums else None
+            break
+        if low.startswith(("portfolio total", "total", "sub total")) or low.endswith(" total"):
+            continue
+        tag_i = next((i for i, c in enumerate(cells) if isinstance(c, str) and re.match(
+            r"^(long|short|call option|put option)$", c.strip(), re.I)), None)
+        isin_i = next((i for i, c in enumerate(cells) if isinstance(c, str) and re.match(r"^IN[A-Z0-9]{10}$", c.strip())), None)
+        if tag_i is not None and section in ("fut", "opt") and len(nums) >= 3:
+            tag = cells[tag_i].strip().lower()
+            after = [num(c) for c in cells[tag_i + 1:] if num(c) is not None]
+            if len(after) < 3:
+                continue
+            qty, mv, pct = after[:3]  # quantity, value, % follow the tag; later columns are not positions
+            sec = "opt" if "option" in tag else section
+            nm = name + (" Call Option" if tag.startswith("call") else " Put Option" if tag.startswith("put")
+                         else " FUT" if sec == "fut" else "")
+            if sec == "fut":  # sign from Long/Short
+                sgn = -1 if tag == "short" else 1
+                qty, mv, pct = sgn * abs(qty), sgn * abs(mv), sgn * abs(pct)
+            lines.append(dict(name=nm, isin="", ind="", qty=qty, mv_lakh=mv * unit, pct=pct, section=sec))
+            continue
+        if isin_i is None:
+            if re.search(r"repo|treps|tri-?party|net current|net receivable|cash", low) and len(nums) >= 2:
+                lines.append(dict(name=name, isin="", ind="", qty=None, mv_lakh=nums[-2] * unit, pct=nums[-1],
+                                  section="treps" if re.search(r"repo|treps|tri-?party", low) else "cash"))
+                continue
+            if not nums:  # heading
+                for rx, sec in TATA_SEC:
+                    if re.search(rx, low):
+                        section = sec
+                        break
+            continue
+        qty, mv, pct = (num(cells[isin_i + j]) if isin_i + j < len(cells) else None for j in (1, 2, 3))
+        lines.append(dict(name=name, isin=cells[isin_i].strip(), ind=str(cells[nc + 2] or "").strip(), qty=qty,
+                          mv_lakh=mv * unit if mv is not None else None, pct=pct, section=section))
+    base = sum(l["pct"] or 0 for l in lines if l["section"] not in ("fut", "opt"))
+    if abs(base - 100) < 0.5:  # options stated at notional (May 2026): keep the sign only
+        for l in lines:
+            if l["section"] == "opt" and abs(l["pct"] or 0) > 0.05:
+                l["pct"] = -1e-4 if (l["qty"] or 0) < 0 else 1e-4
+    lines = [classify(l) for l in lines]
+    _match_abbrev(lines)
+    _option_detail(lines, rows)  # Long/Short option rows get Call/Put from the notes (Jul 2026 on)
+    return dict(fund=fund, asof=asof, net_assets_cr=(net_assets or 0) / 100, lines=lines,
+                source="official", file=path.name)
+
+
 def parse_official(path: Path, fund: str):
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    top = [tuple(r) for r in wb.worksheets[0].iter_rows(max_row=6, values_only=True)]
+    toptext = " ".join(str(c) for r in top for c in r if c)
+    tsheet = ("THLSFSIF" if "THLSFSIF" in wb.sheetnames else
+              next((n for n in wb.sheetnames if re.search(r"titanium hybrid", n, re.I)), None) or
+              (wb.sheetnames[0] if re.search(r"Titanium Hybrid", toptext, re.I) else None))
+    if tsheet:  # Tata (Titanium): monthly from Jan 2026 (alternate months), half-yearly 31 Mar 2026; one layout
+        ws_ = wb[tsheet]
+        ws_.reset_dimensions()
+        return parse_tata([tuple(r) for r in ws_.iter_rows(values_only=True)], path, fund)
+    if re.match(r"Prism Hybrid", toptext.strip(), re.I):
+        return parse_prism([tuple(r) for r in wb.worksheets[0].iter_rows(values_only=True)], path, fund)
+    if re.search(r"ICICI Prudential", toptext, re.I):
+        return parse_icici([tuple(r) for r in wb.worksheets[0].iter_rows(values_only=True)], path, fund)
+    if any(r and str(r[0] or "").strip().lower().startswith("name of instrument") for r in top) and \
+            re.search(r"portfolio of infinity", toptext, re.I):
+        return parse_kotak([tuple(r) for r in wb.worksheets[0].iter_rows(values_only=True)], path, fund)
     ws = wb.worksheets[0]
     for w in wb.worksheets:  # multi-strategy files (e.g. Apex: Index, SIFAHLS, SIFAE100, SIFAELS): take the hybrid sheet
         top = " ".join(str(c) for r in w.iter_rows(max_row=4, values_only=True) for c in r if c)
@@ -362,12 +720,19 @@ def parse_official(path: Path, fund: str):
             if isinstance(c, str):
                 m = re.search(r"as on\s+(.+)$", c, re.I)
                 if m:
-                    for fmt in ("%d %B, %Y", "%d %B %Y", "%d-%m-%Y", "%d/%m/%Y", "%d-%b-%Y", "%B %d, %Y"):
+                    for fmt in ("%d %B, %Y", "%d %B %Y", "%d-%m-%Y", "%d/%m/%Y", "%d-%b-%Y", "%B %d, %Y", "%d %b %Y", "%d %b, %Y"):
                         try:
                             asof = datetime.strptime(re.sub(r",\s*", ", ", m.group(1).strip().rstrip(".")), fmt).date()  # 'May 31,2026'
                             break
                         except ValueError:
                             pass
+    if asof is None:  # 'PORTFOLIO STATEMENT AS ON :' followed by a date cell (SBI, Magnum)
+        for r in rows[:8]:
+            for j, c in enumerate(r):
+                if isinstance(c, str) and re.search(r"as on\s*:?\s*$", c, re.I):
+                    d = next((x for x in r[j + 1:] if isinstance(x, datetime)), None)
+                    if d:
+                        asof = d.date()
     h, col = find_header(rows)
     lines, section, net_assets, scale = [], None, None, None
     end = len(rows)
@@ -389,14 +754,15 @@ def parse_official(path: Path, fund: str):
             continue
         pct, mv = num(r[col["pct"]]) if "pct" in col else None, num(r[col["mv"]]) if "mv" in col else None
         if pct is None and mv is None:  # heading row
+            explicit = re.match(r"^(stock|index)(\s*/\s*(stock|index))?\s+(options?|futures?)$", low)
             for rx, sec in SECTION_RULES:
                 if re.search(rx, low):
-                    if sec in ("fut", "opt") and section not in ("deriv", "fut", "opt"):
+                    if sec in ("fut", "opt") and section not in ("deriv", "fut", "opt") and not explicit:
                         break
                     section = sec
                     break
             continue
-        if "net receivable" in low or "payable" in low or "margin" in low or "cash" == low:
+        if "net receivable" in low or "net current" in low or "payable" in low or "margin" in low or "cash" == low:
             sec = "cash"
         else:
             sec = section
@@ -409,15 +775,150 @@ def parse_official(path: Path, fund: str):
     # percent scale: fractions (0.0077) or percent (0.77)?
     tot = sum(abs(l["pct"] or 0) for l in lines)
     scale = 100.0 if tot < 5 else 1.0
+    have_fut = any(l["section"] == "fut" for l in lines)
+    have_opt = any(l["section"] == "opt" for l in lines)
+    if not (have_fut and have_opt):
+        # derivative tables after Grand Total: 'Stock Futures' (SBI/Magnum), and 'Index Options' / 'Stock Futures' /
+        # 'Stock Options' (AlphaGrep/Eminence). Each row: name, Long/Short, quantity, value, %. The % is taken from
+        # value / net assets in the main table's units, as the AMCs state it in percent even where the main table
+        # uses fractions. Option type: '(Covered Call)' -> call; an untagged Long option -> put, but only where the
+        # file's own options note lists a put on that stock (Eminence, Nov 2026); otherwise left untyped.
+        puts_noted = set()
+        for r in rows[end + 1:]:
+            c_ = [str(c).strip().lower() if c is not None else "" for c in r]
+            if "put" in c_:
+                puts_noted.add(ukey(str(next(c for c in r if c not in (None, "")))))
+        tail_sec = None
+        for r in rows[end + 1:]:
+            cells = [c for c in r]
+            txt = [str(c).strip() for c in cells if c not in (None, "")]
+            if not txt:
+                continue
+            hm = re.match(r"^(stock|index)(\s*/\s*(stock|index))?\s+(futures?|options?)$", txt[-1] if len(txt) <= 2 else "", re.I)
+            if hm and len(txt) <= 2 and not any(num(c) is not None for c in cells):
+                tail_sec = "fut" if hm.group(4).lower().startswith("future") else "opt"
+                continue
+            if tail_sec is None:
+                continue
+            k = next((i for i, c in enumerate(cells) if isinstance(c, str) and c.strip().lower() in ("long", "short")), None)
+            if k is None or k == 0:  # the table ends at its first row without Long / Short (sub total, notes)
+                tail_sec = None
+                continue
+            nums_ = [num(c) for c in cells[k + 1:] if num(c) is not None]
+            if len(nums_) < 2:
+                continue
+            side = cells[k].strip().lower()
+            sign = -1 if side == "short" else 1
+            qty, mv = abs(nums_[0]) * sign, abs(nums_[1]) * sign
+            pct = (mv / net_assets * (100 if scale == 1 else 1)) if net_assets else None
+            name = str(cells[k - 1]).strip()
+            if tail_sec == "opt":
+                base = re.sub(r"\s*\([^)]*\)\s*$", "", name)
+                if re.search(r"call", name, re.I):
+                    name = base + " Call Option"
+                elif re.search(r"\bput\b", name, re.I) or (side == "long" and ukey(underlying_name(base)) in puts_noted):
+                    name = base + " Put Option"
+                else:
+                    name = base
+            if (tail_sec == "fut" and have_fut) or (tail_sec == "opt" and have_opt):
+                continue  # the main table already lists this kind
+            lines.append(dict(name=name, isin="", ind="", qty=qty, mv_lakh=mv, pct=pct, section=tail_sec))
     if not any(l["section"] in ("deriv", "fut", "opt") for l in lines):
         lines += derivative_notes(rows[end + 1:], scale)
     for l in lines:
+        if l["pct"] is None and l["mv_lakh"] and net_assets:  # '#' = under 0.01% (SBI): from value / net assets
+            l["pct"] = l["mv_lakh"] / net_assets * 100 / scale
         l["pct"] = (l["pct"] or 0) * scale
+    lines = [classify(l) for l in lines]
+    _option_detail(lines, rows)
     return dict(fund=fund, asof=asof.isoformat() if asof else None, net_assets_cr=(net_assets or 0) / 100,
-                lines=[classify(l) for l in lines], source="official", file=path.name)
+                lines=lines, source="official", file=path.name)
 
 
-NOTE_SEC = re.compile(r"^\(([a-e])\)\s*(other than )?hedging positions? through (futures|options|swaps)", re.I)
+def _option_detail(lines: list[dict], rows: list[tuple]) -> None:
+    """Edelweiss (Altiva) option lines, two layouts.
+    Oct 2025 - May 2026: options are named by NSE contract ('OPTSTKASHOKLEY24-Feb-2026CE'); the symbol is pointed
+    at the stock or future in the same file with that NSE symbol.
+    Jun 2026 on: the main table has one 'Short' line per underlying with no call/put; note (g) ('Other than hedging
+    positions through options') lists each contract: underlying, Call/Put, number of contracts, current price. Each
+    main-table line is split across its note lines, quantity by contracts and value by contracts x current price.
+    Does nothing to files without these patterns."""
+    sym = {}
+    for l in lines:
+        if l["kind"] in ("EQ", "FUT"):
+            s_ = nse_symbol(l["name"], l.get("isin", ""))
+            if s_:
+                sym.setdefault(s_, l["name"])
+    for l in lines:
+        m = re.match(r"OPT(STK|IDX)([A-Z0-9&\-]+?)\d{2}-[A-Za-z]{3}-\d{4}(CE|PE)(\d+(\.\d+)?)?$", l["name"].replace(" ", ""))
+        if m and l["kind"] in ("OPT", "IDXOPT"):  # contract name, strike optional ('...CE1700')
+            l["opt"] = "C" if m.group(3) == "CE" else "P"
+            l["under"] = sym.get(m.group(2), m.group(2)) if m.group(1) == "STK" else m.group(2)
+            if not l["pct"]:  # premium rounds to 0.00% in the file: keep the sign
+                l["pct"] = -1e-4 if (l["qty"] or 0) < 0 else 1e-4
+    hdrs = [i for i, r in enumerate(rows) if r and sum(1 for c in r if isinstance(c, str) and re.match(
+        r"^\s*(underlying|call\s*/\s*put|number of contracts)", c, re.I)) == 3]
+    if not hdrs or not any(l["kind"] in ("OPT", "IDXOPT") and not l["opt"] for l in lines):
+        return
+    note = defaultdict(list)
+    for hdr in hdrs:  # every table: hedging and other-than-hedging positions through options
+        H = [str(c or "").lower().strip() for c in rows[hdr]]
+        ci = {k: next((j for j, c in enumerate(H) if c.startswith(s_)), None) for k, s_ in
+              (("u", "underlying"), ("cp", "call"), ("n", "number of contracts"), ("px", "current"))}
+        for r in rows[hdr + 1:]:
+            r = tuple(r) + (None,) * 10
+            cp = str(r[ci["cp"]] or "").strip().lower()
+            if cp not in ("call", "put"):
+                break
+            u = re.sub(r"-OPT-.*$", "", str(r[ci["u"]] or "").strip())  # 'ICICI BANK LTD.-OPT-27...' (Tata)
+            px = num(r[ci["px"]]) if ci["px"] is not None else None
+            note[ukey(u)].append((u, "C" if cp == "call" else "P", num(r[ci["n"]]) or 0, px or 0))
+    for k, legs in note.items():  # one line per underlying and call/put
+        agg = {}
+        for u, cp, n, px in legs:
+            a = agg.setdefault(cp, [u, cp, 0.0, 0.0])
+            a[2] += n
+            a[3] += n * px
+        note[k] = [(u, cp, n, (v / n if n else 0)) for u, cp, n, v in agg.values()]
+    out, merged = [], {}
+    for l in lines:  # one main-table line per underlying (the file can list one per expiry)
+        if l["kind"] in ("OPT", "IDXOPT") and not l["opt"]:
+            l["under"] = l["name"]  # the stock's own name ('One 97 Communications Ltd.'), not the cleaned one
+            m_ = merged.get(ukey(l["name"]))
+            if m_:
+                for f_ in ("qty", "mv_lakh", "pct"):
+                    m_[f_] = (m_[f_] or 0) + (l[f_] or 0)
+                continue
+            merged[ukey(l["name"])] = l
+        out.append(l)
+    lines[:], out = out, []
+    for l in lines:
+        if l["kind"] not in ("OPT", "IDXOPT") or l["opt"]:
+            out.append(l)
+            continue
+        key = ukey(l["under"])
+        if key not in note and l["kind"] == "IDXOPT" or (key not in note and "index" in (l.get("ind") or "").lower()):
+            key = next((k for k in note if index_band(note[k][0][0])), key)
+        legs = note.get(key)
+        n_tot = sum(x[2] for x in legs) if legs else 0
+        if not legs or n_tot <= 0:
+            out.append(l)
+            continue
+        w_tot = sum(x[2] * x[3] for x in legs)
+        for u, cp, n, px in legs:
+            w = (n * px / w_tot) if w_tot > 0 else n / n_tot
+            under = u if index_band(u) else l["under"]
+            nl = dict(l, name=f"{under} {'Call' if cp == 'C' else 'Put'} Option", qty=(l["qty"] or 0) * n / n_tot,
+                      mv_lakh=(l["mv_lakh"] or 0) * w, pct=(l["pct"] or 0) * w)
+            if not nl["pct"]:  # premium rounds to 0.00% in the file: keep the sign (as for Apex's notes)
+                nl["pct"] = -1e-4 if (nl["qty"] or 0) < 0 else 1e-4
+            nl = classify(nl)
+            nl["under"] = under
+            out.append(nl)
+    lines[:] = out
+
+
+NOTE_SEC = re.compile(r"^(?:\(([a-e])\)|([a-e])[.)])\s*(other than )?hedging positions? through (?:put |call )?(futures|options|swaps)", re.I)
 
 
 def derivative_notes(rows: list[tuple], scale: float) -> list[dict]:
@@ -453,7 +954,7 @@ def derivative_notes(rows: list[tuple], scale: float) -> list[dict]:
         m = NOTE_SEC.match(first)
         if m:
             flush()
-            sec = {"futures": "fut", "options": "opt"}.get(m.group(3).lower())
+            sec = {"futures": "fut", "options": "opt"}.get(m.group(4).lower())
             sec = None if re.search(r"\bis\s+nil\b", first, re.I) else sec
             hdr = None
             continue
@@ -475,15 +976,27 @@ def derivative_notes(rows: list[tuple], scale: float) -> list[dict]:
         if hdr is None:
             continue
         iu = 0
-        il = next((i for i, h in enumerate(hdr) if "long/short" in h), None)
+        H_ = [h.replace(" ", "") for h in hdr]
+        il = next((i for i, h in enumerate(H_) if "long/short" in h), None)
+        icp = next((i for i, h in enumerate(H_) if "call/put" in h), None)
         ip = next((i for i, h in enumerate(hdr) if "% to net" in h), None)
+        iq = next((i for i, h in enumerate(hdr) if h.strip().startswith("quantity")), None)
+        iv = next((i for i, h in enumerate(hdr) if "market" in h or "fair value" in h), None)
         side = str(r[il]).strip().lower() if il is not None and il < len(r) and r[il] is not None else ""
+        cp = str(r[icp]).strip().lower() if icp is not None and icp < len(r) and r[icp] is not None else ""
+        if side not in ("long", "short") and sec == "opt" and cp in ("call", "put"):
+            # Call/Put given, Long/Short not (Mirae, Platinum): calls written, puts bought, as Groww shows for
+            # Platinum on 30 Sep 2026 (23 calls written, 23 puts bought). Our assumption for this layout.
+            side = "short" if cp == "call" else "long"
         if side not in ("long", "short"):
             continue
         und = str(r[iu]).strip() if r[iu] is not None else first
         pct = num(r[ip]) if ip is not None and ip < len(r) else None
-        out_name = f"{und} {'Futures' if sec == 'fut' else 'Options'}"  # suffixes underlying_name() strips
-        cur.append(dict(name=out_name, isin="", ind="", qty=None, mv_lakh=None, pct=pct, section=sec, side=side))
+        qty = num(r[iq]) if iq is not None and iq < len(r) else None
+        mv = num(r[iv]) if iv is not None and iv < len(r) else None
+        kind_ = "Futures" if sec == "fut" else ("Call Option" if cp == "call" else "Put Option" if cp == "put" else "Options")
+        out_name = f"{und} {kind_}"  # suffixes underlying_name() strips
+        cur.append(dict(name=out_name, isin="", ind="", qty=qty, mv_lakh=mv, pct=pct, section=sec, side=side))
     flush()
     return out
 
