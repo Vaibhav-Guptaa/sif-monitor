@@ -219,6 +219,13 @@
 .sif .a-lev i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; border-left: 3px solid; }
 @media (prefers-reduced-motion: reduce) { .sif .a-dr, .sif .a-row .chev { transition: none; } }
 @media (max-width: 640px) { .sif .a-row { grid-template-columns: minmax(120px, 42%) 1fr 70px; gap: 0 8px; } }
+.sif .a-time { display: flex; flex-wrap: wrap; gap: 18px 24px; }
+.sif .a-tpanel { min-width: 0; }
+.sif .a-thead { font-size: 13px; margin-bottom: 4px; } .sif .a-thead span { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+.sif .a-tpanel svg { display: block; height: auto; overflow: visible; }
+.sif .a-pdfs { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
+.sif .a-pdf { display: grid; gap: 2px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: 9px 13px; text-decoration: none; background: var(--color-panel); }
+.sif .a-pdf span { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
 .a-tip { position: fixed; z-index: 50; pointer-events: none; background: #111827; color: #fff; font-size: 12px; line-height: 1.45; padding: 7px 10px; border-radius: 6px; max-width: 340px; box-shadow: 0 4px 14px rgba(0,0,0,.2); display: none; }
 .a-tip b { font-weight: 600; }
 .sif [data-pane="attribution"] details summary { cursor: pointer; font-weight: 600; margin: 8px 0; }
@@ -236,7 +243,7 @@
     <p class="note" data-draw="famsumnote" data-source="families funds">—</p>
     <div class="sif-tiles" data-draw="famsumtiles" data-source="families funds"></div>
     <div class="sif-tablewrap" data-draw="famsum" data-source="families funds"></div>
-    <p class="note">Fund houses: distinct SIF platforms in the family (each fund house runs one platform, e.g. Altiva for Edelweiss). AUM: latest figure Groww reports for each fund (the same figure as the scoreboard). Average AUM is across funds that report one. Days live: from a fund's first official NAV to the latest NAV date. SEBI rules: Master Circular for Mutual Funds, 20 Mar 2026, chapter 21, and the SIF FAQ of 22 Sep 2026.</p>
+    <p class="note">Fund houses: distinct SIF platforms in the family (each fund house runs one platform, e.g. Altiva for Edelweiss). AUM: net assets in each fund's latest monthly portfolio disclosure from the AMC, or Groww's latest figure where no AMC file is held (the same figure as the scoreboard). Average AUM is across funds that report one. Days live: from a fund's first official NAV to the latest NAV date. SEBI rules: Master Circular for Mutual Funds, 20 Mar 2026, chapter 21, and the SIF FAQ of 22 Sep 2026.</p>
   </section>
 
   <section class="sif-panel" id="monthly" data-pane="monthly" aria-labelledby="monthly-h">
@@ -266,7 +273,7 @@
     <div class="sif-chart sm" data-draw="mNet" data-source="monthly families"></div>
     <h2>Where each rupee of the whole fund sits, % of total NAV (adds to 100)</h2>
     <div class="sif-chart" data-draw="mStrat" data-source="monthly families"></div>
-    <p class="note">Source: AMC month-end portfolio disclosures as extracted into the research workbook (checked: its summary table recomputes exactly from its holdings sheet; totals agree with official AMC files and Groww copies within about 0.2 points where we hold them). Strategies are decoded per stock from its shares, its own futures and its own options with the same classifier as the main dashboard. Market-cap bands use AMFI's Jan–Jun 2026 rank list for every month, so older months are indicative. Month-end snapshots only.</p>
+    <p class="note">Source: AMC month-end portfolio files wherever the monitor holds them (a few months from Groww's copy of the disclosure, or the earlier research workbook). Strategies are decoded per stock from its shares, its own futures and its own options with the same classifier as the main dashboard. Market-cap bands use AMFI's Jan–Jun 2026 rank list for every month, so older months are indicative. Month-end snapshots only.</p>
   </section>
 
   <section class="sif-panel" id="ledgers" data-pane="ledgers" aria-labelledby="ledgers-h">
@@ -284,6 +291,17 @@
     <p class="note" data-draw="aNote" data-source="attr_meta attr_strat attr_deals attr_log">—</p>
     <div class="sif-controls"><span class="sif-seg" id="a-unit" role="group" aria-label="Show as"><button type="button" data-aunit="pts" class="on" aria-pressed="true">Points of NAV return</button><button type="button" data-aunit="share" aria-pressed="false">Share of the fund's return</button><button type="button" data-aunit="cr" aria-pressed="false">Profit, ₹ crore</button></span>
       <span class="a-key"><i style="background:#257de0"></i>Added to return <i style="background:#ec4647"></i>Took away <i style="background:#5b6474"></i>Total</span></div>
+
+    <h2 id="a-time-h">Does it last as the fund grows? Month by month since launch</h2>
+    <p class="note">Each point is the whole journey from the fund's first NAV to that month-end (the last one to the attribution end date). Lines: special opportunities (documented and estimated), fixed income (interest on debt and cash, plus arbitrage) and the whole fund. Grey bars: fund size at each month-end, on its own scale. Vertical scales differ between funds. Total points can only show what has been earned; the pace (points a year so far) is what shows whether a source is fading. Pace is shown from the 60th day.</p>
+    <div class="sif-controls"><span class="sif-seg" id="a-tmode" role="group" aria-label="Measure"><button type="button" data-tmode="pace" class="on" aria-pressed="true">Points a year (pace since launch)</button><button type="button" data-tmode="pts" aria-pressed="false">Total points since launch</button><button type="button" data-tmode="share" aria-pressed="false">Share of return</button></span>
+      <span class="a-key"><i style="background:#2a78d6"></i>Special: documented <i style="background:#eb6834"></i>Special: estimated <i style="background:#1baf7a"></i>Fixed income <i style="background:#5b6474"></i>Whole fund (dashed)</span></div>
+    <div class="a-time" data-draw="aTime" data-source="attr_monthly"></div>
+    <p class="note" data-draw="aTimeNote" data-source="attr_monthly">—</p>
+    <details><summary>The same numbers, month by month</summary><div class="sif-tablewrap" data-draw="aTimeTbl" data-source="attr_monthly"></div></details>
+    <h2 id="a-pdf-h">Filing reading: every documented allotment, with its NSE link</h2>
+    <p class="note">One PDF per fund: each QIP and IPO anchor allotment, the fund's line in the filing, and the other large investors. Opens in a new tab.</p>
+    <div class="a-pdfs" data-draw="aFilings" data-source="filings"></div>
 
     <h2>1. All funds at a glance: click any cell to open it up below</h2>
     <p class="note">Colour shows the share of each fund's own return, so funds of different sizes compare fairly: deeper blue added more, red took away. The number is in the unit chosen above; the % in brackets is its share of that fund's return, so each column adds up to 100%.</p>
@@ -312,7 +330,7 @@
       <div class="sif-tablewrap" data-draw="aGroups" data-source="attr_meta attr_strat attr_deals attr_log"></div>
       <div class="sif-tablewrap scroll" data-draw="aStrats" data-source="attr_meta attr_strat attr_deals attr_log"></div>
     </details>
-    <p class="note">How we know: <b>From filings</b> = the portfolio file or an exchange filing shows the position; <b>Matched to NSE price</b> = an option's strike or expiry found by matching its value to NSE prices; <b>Our assumption</b> = we filled a gap (the Note says which); <b>Cannot be seen</b> = NAV return no holding explains (fees, trades inside a month). No fund publishes its trades: each row is a month-end position held until the next file and valued at NSE prices. Points are percentage points of the compounded NAV return; they add up exactly to each fund's official AMFI return. Month by month: each row counts in the month its holding period ends. Source: research workbook SIF_Master_Attribution.xlsx; a static dataset, refreshed when the workbook is rebuilt.</p>
+    <p class="note">How we know: <b>From filings</b> = the portfolio file or an exchange filing shows the position; <b>Matched to NSE price</b> = an option's strike or expiry found by matching its value to NSE prices; <b>Our assumption</b> = we filled a gap (the Note says which); <b>Cannot be seen</b> = NAV return no holding explains (fees, trades inside a month). No fund publishes its trades: each row is a month-end position held until the next file and valued at NSE prices. Points are percentage points of the compounded NAV return; they add up exactly to each fund's official AMFI return. Month by month: each row counts in the month its holding period ends. Source: research workbook SIF_Master_Attribution.xlsx; not refreshed nightly, only when the workbook is rebuilt. It uses the portfolio files up to October 2026 (Infinity and qsif: September).</p>
   </section>
 
   <section class="sif-panel" id="timeseries">
@@ -414,7 +432,7 @@
         <tbody data-draw="score" data-source="funds families"></tbody>
       </table>
     </div>
-    <p class="note">Vol: annualised standard deviation of daily returns. Beta: slope against Nifty 50 daily returns. Lag-adjusted beta adds the previous day's Nifty move, which catches stale prices. Alpha: CAGR minus beta × Nifty 50 total-return proxy CAGR minus (1 − beta) × liquid-fund CAGR, shown once a fund has six months of NAVs. Sharpe: (annualised return − liquid-fund annualised return) ÷ annualised volatility of daily returns over the same window; since launch shown from three months of NAVs; not shown for debt at 6.5% and the liquid fund, whose near-zero volatility makes it meaningless. 12M high and low: the highest and lowest value of the rolling 60-day volatility and of the signed rolling 60-day beta over the last 12 months, or since the first full 60-day window for younger funds; hover a cell for the date. Capture: the fund's summed return on Nifty up (or down) days as a share of Nifty's. AUM: the latest figure Groww reports for each fund; * marks a figure newer than the fund's 30 Sep 2026 portfolio (Groww does not state its month-end); hover for the 30 Sep figure.</p>
+    <p class="note">Vol: annualised standard deviation of daily returns. Beta: slope against Nifty 50 daily returns. Lag-adjusted beta adds the previous day's Nifty move, which catches stale prices. Alpha: CAGR minus beta × Nifty 50 total-return proxy CAGR minus (1 − beta) × liquid-fund CAGR, shown once a fund has six months of NAVs. Sharpe: (annualised return − liquid-fund annualised return) ÷ annualised volatility of daily returns over the same window; since launch shown from three months of NAVs; not shown for debt at 6.5% and the liquid fund, whose near-zero volatility makes it meaningless. 12M high and low: the highest and lowest value of the rolling 60-day volatility and of the signed rolling 60-day beta over the last 12 months, or since the first full 60-day window for younger funds; hover a cell for the date. Capture: the fund's summed return on Nifty up (or down) days as a share of Nifty's. AUM: net assets in each fund's latest monthly portfolio disclosure from the AMC (hover for the month-end); * marks Groww's figure, used only where no AMC file is held.</p>
   </section>
 
   <section class="sif-panel" id="construction">
@@ -536,7 +554,7 @@
         <li>Benchmarks: Nifty 50 price index (Yahoo Finance ^NSEI, used for beta). Nifty 50 total return proxied by UTI Nifty 50 Index Fund Direct (AMFI 120716). Arbitrage: Kotak Arbitrage Fund Direct (AMFI 119771). Liquid: HDFC Liquid Fund Direct (AMFI 119091). The 50:50 blend is Nifty 50 plus 7.5% debt, rebalanced monthly. Debt at 6.5% is a fixed 6.5% a year, accrued daily: the plain debt hurdle.</li>
         <li>Holdings: SEBI requires each SIF to disclose every fund's full portfolio, derivatives included, as at the end of every alternate month (May, July, September, November, January, March), on its own site and AMFI's within 10 calendar days (SEBI SIF FAQ, A26). Some AMCs publish monthly. The next mandatory disclosure is 30 November, due by 10 December.</li>
         <li>Each run saves Groww's copy of every hybrid fund's latest disclosed portfolio (every line: stocks, futures, options, debt, REITs, cash, with value and % of NAV, plus net assets), so the history builds up automatically. Checked against Arudha's own 30 Sep file: AUM identical, every asset class within 0.04 points, cap bands within 0.01 points. AMC files add ISINs, quantities (hence trades) and debt ratings, and win when both exist.</li>
-        <li>AUM: month-end net assets of each disclosed portfolio (AMC file or Groww's copy). The 11 funds' 30 Sep figures sum to ₹23,826 cr, 99.5% of AMFI's ₹23,957 cr hybrid long-short total. Industry totals are AMFI's monthly SIF data as reported in the press.</li>
+        <li>AUM: month-end net assets of each disclosed portfolio (AMC file or Groww's copy). Industry totals are AMFI's monthly SIF report.</li>
         <li>Market-cap bands: AMFI's average market capitalisation list for January–June 2026, matched by ISIN, or by name for Groww rows, with former names mapped to current ones (Zomato to Eternal, Adani Transmission to Adani Energy Solutions and so on). Stocks listed after June are unclassified until AMFI's December list.</li>
         <li>Not public anywhere: daily holdings, daily AUM and option strikes in a usable form. The NAV-implied beta is the closest daily read of a fund's real market exposure.</li>
       </ul>

@@ -56,9 +56,11 @@ def main() -> None:
     for ref_name, data_name in (("ipo_master_15m", "ipo_master"), ("ipo_sif_summary", "ipo_summary"),
                      ("ipo_sif_participation", "ipo_part"), ("merger_arb_opportunities", "merger"), ("merger_arb_sif_positions", "merger_pos"),
                      ("workbook_ipo_ledger", "ipo_workbook"),
-                     ("attr_meta", "attr_meta"), ("attr_strat", "attr_strat"), ("attr_deals", "attr_deals"), ("attr_log", "attr_log")):
+                     ("attr_meta", "attr_meta"), ("attr_strat", "attr_strat"), ("attr_deals", "attr_deals"), ("attr_log", "attr_log"), ("attr_monthly", "attr_monthly")):
         if (REF / f"{ref_name}.csv").exists():
             DATA.mkdir(parents=True, exist_ok=True); shutil.copy(REF / f"{ref_name}.csv", DATA / f"{data_name}.csv")
+    if (REF / "filings" / "index.csv").exists():  # filing-reading PDFs (scripts in the research folder write them)
+        shutil.copy(REF / "filings" / "index.csv", DATA / "filings.csv")
     files = sorted(p.name for p in DATA.glob("*.csv"))
     dl = "".join(f'<a href="data/{f}" download>{f}</a>' for f in files)
     src = src.replace('<details>\n      <summary>How the data is collected</summary>',
@@ -96,6 +98,11 @@ def main() -> None:
     shutil.copy(HERE / "site_src" / "shim.js", SITE / "shim.js")
     for f in files:
         shutil.copy(DATA / f, SITE / "data" / f)
+    pdfs = sorted((REF / "filings").glob("*.pdf"))
+    if pdfs:
+        (SITE / "filings").mkdir()
+        for p in pdfs:
+            shutil.copy(p, SITE / "filings" / p.name)
     codes = [c for c in (os.environ.get(k, "").strip() for k in ("SITE_PASSWORD", "SITE_PASSWORD_2", "SITE_PASSWORD_3", "SITE_PASSWORD_4")) if c]
     pw = bool(codes)
     if codes:
@@ -115,7 +122,9 @@ def lock(codes: list[str], html: str, files: list[str]) -> None:
     import random
     body = html.split('<div class="site-wrap">', 1)[1].rsplit("</div>\n<script", 1)[0]
     bundle = {"body": body, "js": (SITE / "sif.js").read_text(),
-              "data": {f[:-4]: (SITE / "data" / f).read_text() for f in files}}
+              "data": {f[:-4]: (SITE / "data" / f).read_text() for f in files},
+              "files": {p.stem: base64.b64encode(p.read_bytes()).decode() for p in (SITE / "filings").glob("*.pdf")}}
+    shutil.rmtree(SITE / "filings", ignore_errors=True)   # locked site: the PDFs travel only inside the sealed bundle
     master, iv, salt = secrets.token_bytes(32), secrets.token_bytes(12), secrets.token_bytes(16)
     ct = AESGCM(master).encrypt(iv, gzip.compress(json.dumps(bundle).encode(), 9), None)
     b64 = lambda b: base64.b64encode(b).decode()
@@ -199,6 +208,7 @@ GATE = """<body>
     await load('{D3}');
     await load('shim.js');
     window.SIF_DATA = bundle.data;
+    window.SIF_FILES = bundle.files || {};
     SIF_BOOT(URL.createObjectURL(new Blob([bundle.js], { type: 'text/javascript' })));
   }
   async function attempt(code, keep, quiet) {
