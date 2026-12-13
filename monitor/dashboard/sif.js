@@ -1560,7 +1560,7 @@
       if (s && !one) { A_OPEN.add(aKey([g, s])); row = [g, s]; }
       if (s && it) { const o = aItems(F, g, s); if (!o.head.some((n) => n.label === it)) A_OPEN.add(aKey([g, s, A_MORE])); A_OPEN.add(aKey([g, s, it])); row = [g, s, it]; } }
     AS.path = path;
-    for (const n of ['aFundSeg', 'aCrumb', 'aDrill', 'aMonTitle', 'aMonthly', 'aTrTitle', 'aTrades']) dash.draw(n);
+    for (const n of ['aFundSeg', 'aTrFund', 'aCrumb', 'aDrill', 'aMonTitle', 'aMonthly', 'aTrTitle', 'aTrades']) dash.draw(n);
     if (scroll && root) { const k = aKey(row), r = [...root.querySelectorAll('.a-tree .a-row[data-key]')].find((e) => e.dataset.key === k) || root.querySelector('#a-drill-h'); if (r) r.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }
   function aSel() { const L = aLog(); if (!L) return null; const [g, s, it] = AS.path; return L.filter((r) => r.fund === AS.fund && (!g || r.group === g) && (!s || r.strat === s) && (!it || r.item === it)); }
   dash.draw('aNote', (el) => {
@@ -1593,6 +1593,10 @@
   });
   // ---- 2. fund buttons, breadcrumb
   dash.draw('aFundSeg', (el) => {
+    const A = aData(); if (!A) return; if (!AS.fund) AS.fund = A.FU[0];
+    el.replaceChildren(...A.FU.map((f) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = f; b.className = f === AS.fund ? 'on' : ''; b.setAttribute('aria-pressed', f === AS.fund ? 'true' : 'false'); b.onclick = () => aGo(f, []); return b; }));
+  });
+  dash.draw('aTrFund', (el) => {
     const A = aData(); if (!A) return; if (!AS.fund) AS.fund = A.FU[0];
     el.replaceChildren(...A.FU.map((f) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = f; b.className = f === AS.fund ? 'on' : ''; b.setAttribute('aria-pressed', f === AS.fund ? 'true' : 'false'); b.onclick = () => aGo(f, []); return b; }));
   });
@@ -1638,7 +1642,7 @@
     const tot = tb.insertRow(); tot.className = 'tot'; C.forEach(([k, , c], i) => { const td = tot.insertCell(); td.className = c === 'n' ? 'n' : 'l';
       td.textContent = i === 0 ? 'Total of ' + R.length + (R.length > 1 ? ' trades' : ' trade') : k === 'pnl_cr' ? c2(aSum(R, 'pnl_cr')) : k === 'nav_pts' ? p4(aSum(R, 'nav_pts')) : ''; });
     const w = document.createElement('div'); w.className = 'sif-tablewrap a-trw'; w.append(tbl);
-    { const n = document.createElement('p'); n.className = 'a-foot'; n.textContent = (R.length > 300 ? 'Showing the latest 300 of ' + R.length + ' trades; the total covers all. Full list in "The trades" below.' : R.length + (R.length > 1 ? ' trades' : ' trade')) + ', latest first.'; w.prepend(n); }
+    { const n = document.createElement('p'); n.className = 'a-foot'; n.textContent = (R.length > 300 ? 'Showing the latest 300 of ' + R.length + ' trades; the total covers all. Full list in "7. Trade book" at the end of the page.' : R.length + (R.length > 1 ? ' trades' : ' trade')) + ', latest first.'; w.prepend(n); }
     return w;
   }
   // one level of rows: a waterfall on a scale local to this drawer, so the last bar ends at the parent's total
@@ -1732,17 +1736,18 @@
     el.replaceChildren(svg.node());
   });
   // ---- trades table for the current selection
-  dash.draw('aTrTitle', (el) => { el.textContent = 'The trades: ' + AS.fund + (AS.path.length ? ' › ' + [...new Set(AS.path)].join(' › ') : ', all strategies'); });
+  dash.draw('aTrTitle', (el) => { el.textContent = '7. Trade book: ' + AS.fund + (AS.path.length ? ' › ' + [...new Set(AS.path)].join(' › ') : ', all strategies'); });
   dash.draw('aTrades', (el) => {
     let R = aSel(); if (!R) { failNote(el, 'loading'); return; }
     const q = AS.q.toLowerCase(); if (q) R = R.filter((r) => [r.symbol, r.name, r.deal, r.instrument, r.strat, r.why].some((v) => String(v || '').toLowerCase().includes(q)));
     const sk = AS.sort; R = R.slice().sort((a, b) => { const x = a[sk.k], y = b[sk.k]; const nx = Number.isFinite(x), ny = Number.isFinite(y); if (nx && ny) return (x - y) * sk.d; if (nx !== ny) return nx ? -1 : 1; return String(x || '').localeCompare(String(y || '')) * sk.d; });
     const MAX = 600, p4 = d3.format('+.4f'), c2 = d3.format(',.2f');
-    const C = [['strat', 'Strategy', 'l'], ['item', 'Stock / deal', 'l'], ['instrument', 'Instrument', 'l'], ['side', 'Side', 'l'], ['strike', 'Strike', 'n'], ['expiry', 'Expiry', 'l'], ['frm', 'From', 'l'], ['to', 'To', 'l'], ['qty', 'Quantity', 'n'], ['value_cr', 'Value ₹ cr', 'n'], ['pnl_cr', 'Profit ₹ cr', 'n'], ['nav_pts', 'Points of NAV', 'n'], ['trust', 'How we know', 'l'], ['why', 'Note', 'w']];
+    const C = [['strat', 'Strategy', 'l'], ['item', 'Stock / deal', 'l'], ['nav_pts', 'Points of NAV', 'n'], ['pnl_cr', 'Profit ₹ cr', 'n'], ['instrument', 'Instrument', 'l'], ['side', 'Side', 'l'], ['strike', 'Strike', 'n'], ['expiry', 'Expiry', 'l'], ['frm', 'From', 'l'], ['to', 'To', 'l'], ['qty', 'Quantity', 'n'], ['value_cr', 'Value ₹ cr', 'n'], ['trust', 'How we know', 'l'], ['why', 'Note', 'w']];
     const tbl = document.createElement('table'), tr0 = tbl.createTHead().insertRow(), tb = tbl.createTBody();
     for (const [k, l, cls] of C) { const th = document.createElement('th'); th.textContent = l + (sk.k === k ? (sk.d > 0 ? ' ▲' : ' ▼') : ''); th.className = cls === 'n' ? '' : 'l'; th.style.cursor = 'pointer'; th.onclick = () => { AS.sort = { k, d: sk.k === k ? -sk.d : (cls === 'n' ? -1 : 1) }; dash.draw('aTrades'); }; tr0.append(th); }
     const cell = (tr, v, cls, fm) => { const td = tr.insertCell(); td.className = cls; td.textContent = cls === 'n' ? (Number.isFinite(v) ? fm(v) : (v === '' ? '' : '–')) : v === '' ? '' : v || '–'; if (cls === 'n' && v < 0 && fm !== d3.format(',.2~f')) td.classList.add('neg'); return td; };
-    const tot = tb.insertRow(); tot.className = 'tot'; cell(tot, 'Total of ' + R.length + ' rows', 'l'); for (let i = 1; i < 10; i++) cell(tot, '', 'l'); cell(tot, aSum(R, 'pnl_cr'), 'n', c2); cell(tot, aSum(R, 'nav_pts'), 'n', p4); cell(tot, '', 'l'); cell(tot, '', 'l');
+    const tot = tb.insertRow(); tot.className = 'tot';
+    for (const [k] of C) { if (k === 'nav_pts' || k === 'pnl_cr') cell(tot, aSum(R, k), 'n', k === 'nav_pts' ? p4 : c2); else cell(tot, k === 'strat' ? 'Total of ' + R.length + ' rows' : '', 'l'); }
     for (const r of R.slice(0, MAX)) { const tr = tb.insertRow(); tr.className = r.group === A_EST ? 'est' : r.group === A_DOC ? 'doc' : '';
       for (const [k, , cls] of C) { const v = r[k]; if (cls === 'n') cell(tr, v, 'n', k === 'nav_pts' ? p4 : k === 'qty' ? d3.format(',.0f') : k === 'strike' ? d3.format(',.2~f') : c2); else cell(tr, (k === 'frm' || k === 'to' || k === 'expiry') && v ? fmtDate(parseDate(v)) : v, cls); } }
     const note = document.createElement('p'); note.className = 'note';

@@ -300,7 +300,7 @@
   <section class="sif-panel" id="attribution" data-pane="attribution" aria-labelledby="attr-h">
     <header><h2 id="attr-h">Where the return came from: strategy by strategy, since launch</h2><a class="sif-viewlink" href="#" data-view="dashboard" style="text-decoration:none">← Back to dashboard</a></header>
     <p class="note" data-draw="aNote" data-source="attr_meta attr_strat attr_deals attr_log">—</p>
-    <nav class="a-jump" aria-label="On this page"><span>Go to</span><button type="button" data-jump="a-all-h">1. All funds</button><button type="button" data-jump="a-drill-h">2. One fund</button><button type="button" data-jump="a-time-h">3. Does it last?</button><button type="button" data-jump="a-kind-h">4. By kind of deal</button><button type="button" data-jump="a-deals-h">5. Deals</button><button type="button" data-jump="a-pdf-h">6. Filing PDFs</button></nav>
+    <nav class="a-jump" aria-label="On this page"><span>Go to</span><button type="button" data-jump="a-all-h">1. All funds</button><button type="button" data-jump="a-drill-h">2. One fund</button><button type="button" data-jump="a-time-h">3. Does it last?</button><button type="button" data-jump="a-kind-h">4. By kind of deal</button><button type="button" data-jump="a-deals-h">5. Deals</button><button type="button" data-jump="a-pdf-h">6. Filing PDFs</button><button type="button" data-jump="a-trades-h">7. Trade book</button></nav>
     <div class="sif-controls"><span class="sif-seg" id="a-unit" role="group" aria-label="Show as"><button type="button" data-aunit="pts" class="on" aria-pressed="true">Points of NAV return</button><button type="button" data-aunit="share" aria-pressed="false">Share of the fund's return</button><button type="button" data-aunit="cr" aria-pressed="false">Profit, ₹ crore</button></span>
       <span class="a-key"><i style="background:#257de0"></i>Added to return <i style="background:#ec4647"></i>Took away <i style="background:#5b6474"></i>Total</span></div>
 
@@ -315,9 +315,6 @@
     <div class="a-drill" data-draw="aDrill" data-source="attr_meta attr_strat attr_deals attr_log"></div>
     <h2 data-draw="aMonTitle" data-source="attr_meta attr_strat attr_deals attr_log">Month by month</h2>
     <div class="a-mon" data-draw="aMonthly" data-source="attr_meta attr_strat attr_deals attr_log"></div>
-    <h2 id="a-trades-h" data-draw="aTrTitle" data-source="attr_meta attr_strat attr_deals attr_log">The trades</h2>
-    <div class="sif-controls"><label for="a-tq">Filter by stock, deal or text <input type="search" id="a-tq" placeholder="e.g. INDO-MIM, call" aria-label="Filter trades"></label></div>
-    <div class="sif-tablewrap scroll" data-draw="aTrades" data-source="attr_meta attr_strat attr_deals attr_log"></div>
 
     <h2 id="a-time-h">3. Does it last as the fund grows? Month by month since launch</h2>
     <ul class="note a-how">
@@ -343,6 +340,12 @@
     <h2 id="a-pdf-h">6. Filing reading: every documented allotment, with its NSE link</h2>
     <p class="note">One PDF per fund: each QIP and IPO anchor allotment, the fund's line in the filing, and the other large investors. Opens in a new tab.</p>
     <div class="a-pdfs" data-draw="aFilings" data-source="filings"></div>
+
+    <h2 id="a-trades-h" data-draw="aTrTitle" data-source="attr_meta attr_strat attr_deals attr_log">7. Trade book</h2>
+    <p class="note">Every trade behind the numbers above. Pick a fund here; to narrow to one group, strategy, stock or deal, open that row in "2. Open up one fund".</p>
+    <div class="sif-controls"><span class="sif-seg" role="group" aria-label="Fund for the trade book" data-draw="aTrFund" data-source="attr_meta attr_strat attr_deals attr_log"></span>
+      <label for="a-tq">Filter by stock, deal or text <input type="search" id="a-tq" placeholder="e.g. INDO-MIM, call" aria-label="Filter trades"></label></div>
+    <div class="sif-tablewrap scroll" data-draw="aTrades" data-source="attr_meta attr_strat attr_deals attr_log"></div>
 
     <details><summary>Tables: every group and every strategy, all funds</summary>
       <div class="sif-tablewrap" data-draw="aGroups" data-source="attr_meta attr_strat attr_deals attr_log"></div>
