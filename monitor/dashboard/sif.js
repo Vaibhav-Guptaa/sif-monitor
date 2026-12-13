@@ -1815,8 +1815,8 @@
     el.replaceChildren(tbl);
   });
   // ---- does it last as the fund grows? month by month since launch (attr_monthly, from the master workbook)
-  const AT = { mode: 'pace' };
-  const AT_S = [['doc', 'Special opportunities: documented', '#2a78d6'], ['est', 'Special opportunities: estimated', '#eb6834'], ['fi', 'Fixed income: debt, cash, arbitrage', '#1baf7a'], ['total', 'Whole fund return', '#5b6474']];
+  const AT = { mode: 'share' };
+  const AT_S = [['doc', 'Documented special opportunities only', '#2a78d6'], ['est', 'Estimated special opportunities only', '#eb6834'], ['fi', 'Fixed income only', '#1baf7a'], ['total', 'Whole fund return', '#5b6474']];
   function atData() {
     const d = rows('attr_monthly'); if (!d) return null;
     if (cache.has(d)) return cache.get(d);
@@ -1833,11 +1833,12 @@
   const atFmt = (v) => (!Number.isFinite(v) ? '–' : AT.mode === 'share' ? d3.format('.0%')(v) : d3.format('.2f')(v));
   dash.draw('aTime', (el) => {
     const D = atData(); if (!D) { failNote(el, 'loading'); return; }
-    const W0 = aW(el), two = W0 >= 760, W = two ? (W0 - 24) / 2 : W0;
-    const all = [...D.values()].flat(), x = d3.scaleUtc().domain(d3.extent(all, (r) => r.date)).range([34, W - 48]);
+    // one fund per row, so the full line names fit beside the lines; on a narrow screen they go under the chart instead
+    const W = aW(el), float = W >= 720;
+    const all = [...D.values()].flat(), R = float ? 330 : 60, x = d3.scaleUtc().domain(d3.extent(all, (r) => r.date)).range([34, W - R]), plot = W - 34 - R;
     el.replaceChildren();
     for (const [fund, a] of D) {
-      const box = document.createElement('div'); box.className = 'a-tpanel'; box.style.width = two ? 'calc(50% - 12px)' : '100%';
+      const box = document.createElement('div'); box.className = 'a-tpanel'; box.style.width = '100%';
       const h = document.createElement('div'); h.className = 'a-thead';
       h.innerHTML = `<b>${esc(fund)}</b> <span>fund size ₹${f0(a[0].aum)} cr → ₹${f0(a[a.length - 1].aum)} cr</span>`;
       box.append(h);
@@ -1845,52 +1846,66 @@
       const H = 176, vals = series.flatMap(([k]) => a.map((r) => atVal(r, k))).filter(Number.isFinite);
       const svg = d3.create('svg').attr('viewBox', `0 0 ${W} ${H + 66}`).attr('width', '100%').attr('role', 'img').attr('aria-label', fund + ': return sources month by month, and fund size');
       const y = d3.scaleLinear().domain([Math.min(0, d3.min(vals) ?? 0), Math.max(AT.mode === 'share' ? 0.5 : 1, d3.max(vals) ?? 1)]).nice().range([H - 18, 8]);
-      for (const t of y.ticks(4)) { svg.append('line').attr('x1', 34).attr('x2', W - 48).attr('y1', y(t)).attr('y2', y(t)).attr('stroke', t === 0 ? '#aab2bf' : '#eceff3'); svg.append('text').attr('x', 30).attr('y', y(t) + 3).attr('text-anchor', 'end').text(AT.mode === 'share' ? d3.format('.0%')(t) : t); }
+      for (const t of y.ticks(4)) { svg.append('line').attr('x1', 34).attr('x2', W - R).attr('y1', y(t)).attr('y2', y(t)).attr('stroke', t === 0 ? '#aab2bf' : '#eceff3'); svg.append('text').attr('x', 30).attr('y', y(t) + 3).attr('text-anchor', 'end').text(AT.mode === 'share' ? d3.format('.0%')(t) : t); }
       const ends = [];
-      for (const [k, , c] of series) {
+      for (const [k, name, c] of series) {
         const pts = a.filter((r) => Number.isFinite(atVal(r, k))); if (!pts.length) continue;
         svg.append('path').attr('fill', 'none').attr('stroke', c).attr('stroke-width', 2).attr('stroke-dasharray', k === 'total' ? '5 3' : null).attr('d', d3.line().x((r) => x(r.date)).y((r) => y(atVal(r, k)))(pts));
         const last = pts[pts.length - 1];
         svg.append('circle').attr('cx', x(last.date)).attr('cy', y(atVal(last, k))).attr('r', 3.5).attr('fill', c).attr('stroke', '#fff').attr('stroke-width', 1.5);
-        ends.push({ y: y(atVal(last, k)), t: atFmt(atVal(last, k)), x: x(last.date) });
+        ends.push({ y: y(atVal(last, k)), dot: y(atVal(last, k)), t: name + ': ' + atFmt(atVal(last, k)), c, x: x(last.date) });
       }
-      ends.sort((p, q) => p.y - q.y); for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 12) ends[i].y = ends[i - 1].y + 12;
-      for (const e of ends) svg.append('text').attr('x', e.x + 7).attr('y', e.y + 4).text(e.t);
+      // a short label floating at the end of each line, pushed apart so none overlap
+      ends.sort((p, q) => p.y - q.y); const gap = 18;
+      ends.forEach((e, i) => { e.y = Math.max(e.y, i ? ends[i - 1].y + gap : 9); });
+      for (let i = ends.length - 1; i >= 0; i--) ends[i].y = Math.min(ends[i].y, i < ends.length - 1 ? ends[i + 1].y - gap : H - 12);
+      for (const e of float ? ends : []) {
+        const lx = e.x + 11, w = 18 + e.t.length * 6.7;
+        svg.append('path').attr('fill', 'none').attr('stroke', e.c).attr('stroke-width', 1).attr('d', `M${e.x + 4},${e.dot}L${lx},${e.y}`);
+        svg.append('rect').attr('x', lx).attr('y', e.y - 8).attr('width', w).attr('height', 16).attr('rx', 4).attr('fill', '#fff').attr('stroke', e.c).attr('stroke-width', 1.5);
+        svg.append('rect').attr('x', lx + 4).attr('y', e.y - 4).attr('width', 4).attr('height', 8).attr('rx', 1).attr('fill', e.c);
+        svg.append('text').attr('class', 'a-tag').attr('x', lx + 11).attr('y', e.y + 4).text(e.t);
+      }
       // fund size: its own small panel below, never on the return axis
-      const top = H + 8, ya = d3.scaleLinear().domain([0, d3.max(a, (r) => r.aum)]).range([top + 40, top + 6]), bw = Math.max(5, Math.min(18, (W - 82) / 16));
+      const top = H + 8, ya = d3.scaleLinear().domain([0, d3.max(a, (r) => r.aum)]).range([top + 40, top + 6]), bw = Math.max(5, Math.min(18, plot / 16));
       for (const r of a) svg.append('rect').attr('x', x(r.date) - bw / 2).attr('y', ya(r.aum)).attr('width', bw).attr('height', Math.max(1, top + 40 - ya(r.aum))).attr('rx', 2).attr('fill', '#b9c0cb');
       svg.append('text').attr('x', 0).attr('y', top + 4).text('Fund size');
       svg.append('text').attr('x', x(a[a.length - 1].date) + 10).attr('y', top + 40).text('₹' + d3.format(',.0f')(a[a.length - 1].aum));
-      for (const t of x.ticks(d3.utcMonth.every(two ? 3 : 2))) svg.append('text').attr('x', x(t)).attr('y', H + 62).attr('text-anchor', 'middle').text(fmtMon(t));
+      for (const t of x.ticks(d3.utcMonth.every(plot < 300 ? 4 : plot < 520 ? 3 : 2))) svg.append('text').attr('x', x(t)).attr('y', H + 62).attr('text-anchor', 'middle').text(fmtMon(t));
       // crosshair
       const line = svg.append('line').attr('y1', 8).attr('y2', top + 40).attr('stroke', '#8d95a3').attr('stroke-dasharray', '2 3').style('display', 'none');
-      svg.append('rect').attr('x', 34).attr('y', 0).attr('width', W - 82).attr('height', top + 40).attr('fill', 'transparent')
+      svg.append('rect').attr('x', 34).attr('y', 0).attr('width', W - 34 - R).attr('height', top + 40).attr('fill', 'transparent')
         .on('mousemove', (ev) => {
           const mx = x.invert(d3.pointer(ev)[0]), r = d3.least(a, (p) => Math.abs(p.date - mx)); if (!r) return;
           line.attr('x1', x(r.date)).attr('x2', x(r.date)).style('display', null);
-          tip(ev, `<b>${esc(fund)} · launch to ${fmtDate(r.date)}</b><br>fund size ₹${f0(r.aum)} cr<br>` + series.map(([k, l, c]) => `<i style="display:inline-block;width:8px;height:8px;background:${c};border-radius:2px"></i> ${l}: ${atFmt(atVal(r, k))}`).join('<br>') + `<br>this month alone: special ${d3.format('+.2f')(r.doc + r.est)}, fixed income ${d3.format('+.2f')(r.fi)} points`);
+          tip(ev, `<b>${esc(fund)} · launch to ${fmtDate(r.date)}</b><br>fund size ₹${f0(r.aum)} cr<br>` + series.map(([k, l, c]) => `<i style="display:inline-block;width:8px;height:8px;background:${c};border-radius:2px"></i> ${l}: ${atFmt(atVal(r, k))}`).join('<br>') + `<br>this month alone: special (documented + estimated) ${d3.format('+.2f')(r.doc + r.est)}, fixed income ${d3.format('+.2f')(r.fi)} points`);
         })
         .on('mouseleave', () => { line.style('display', 'none'); tip(); });
       box.append(svg.node()); el.append(box);
+      if (!float) { const ul = document.createElement('ul'); ul.className = 'a-under'; ul.innerHTML = ends.map((e) => `<li><i style="background:${e.c}"></i>${esc(e.t)}</li>`).join(''); box.append(ul); }
     }
   });
   dash.draw('aTimeNote', (el) => {
     const D = atData(); if (!D) return;
     const out = [];
     for (const [fund, a] of D) {
-      const ok = a.filter((r) => r.days >= 90); if (ok.length < 2) { out.push(fund + ': too short to judge'); continue; }
+      const ok = a.filter((r) => r.days >= 90); if (ok.length < 2) { out.push([fund, 'too short to judge']); continue; }
       const m = ok[0], z = ok[ok.length - 1];
       const p = (r, ks) => d3.sum(ks, (k) => r.cum[k]) * 365 / r.days;
       const s0 = p(m, ['doc', 'est']), s1 = p(z, ['doc', 'est']), f0_ = p(m, ['fi']), f1_ = p(z, ['fi']);
       const word = s1 < s0 * 0.8 ? 'fell' : s1 > s0 * 1.2 ? 'rose' : 'held about steady';
-      out.push(`${fund}: special-opportunity pace ${word}, ${d3.format('.1f')(s0)} to ${d3.format('.1f')(s1)} points a year (${fmtMon(m.date)} to ${fmtMon(z.date)}), while fund size went ₹${f0(m.aum)} to ₹${f0(z.aum)} cr; fixed income ${d3.format('.1f')(f0_)} to ${d3.format('.1f')(f1_)}`);
+      out.push([fund, `special-opportunity pace ${word}: ${d3.format('.1f')(s0)} to ${d3.format('.1f')(s1)} points a year (${fmtMon(m.date)} to ${fmtMon(z.date)}), while fund size went ₹${f0(m.aum)} to ₹${f0(z.aum)} cr; fixed income only ${d3.format('.1f')(f0_)} to ${d3.format('.1f')(f1_)}`]);
     }
-    el.textContent = 'What the data shows: pace since launch at the first month-end after 90 days, against the latest. ' + out.join('. ') + '. Records are short, and deal timing and the market also move these numbers, so a fall is not proof that size caused it.';
+    const p = document.createElement('p'), ul = document.createElement('ul'); ul.className = 'a-how';
+    p.innerHTML = '<b>What the data shows</b> (points a year; special = documented + estimated together; first month-end after 90 days against the latest)';
+    ul.append(...out.map(([fund, text]) => { const li = document.createElement('li'), n = document.createElement('b'); n.textContent = fund + ': '; li.append(n, text); return li; }));
+    const q = document.createElement('p'); q.textContent = 'Records are short, and deal timing and the market also move these numbers, so a fall is not proof that size caused it.';
+    el.replaceChildren(p, ul, q);
   });
   dash.draw('aTimeTbl', (el) => {
     const D = atData(); if (!D) return;
     const tbl = document.createElement('table'); tbl.className = 'sif';
-    const head = ['Fund', 'Launch to', 'Fund size ₹ cr', 'Special: documented', 'Special: estimated', 'Fixed income', 'Whole fund', 'Special share', 'Special, this month', 'IPO and QIP money this month, % of fund'];
+    const head = ['Fund', 'Launch to', 'Fund size ₹ cr', 'Documented special opportunities only', 'Estimated special opportunities only', 'Fixed income only', 'Whole fund', 'Share: documented + estimated', 'Documented + estimated, this month', 'IPO and QIP money this month, % of fund'];
     const tr0 = tbl.createTHead().insertRow(); head.forEach((t, i) => { const th = document.createElement('th'); th.textContent = t; th.className = i > 1 ? '' : 'l'; tr0.append(th); });
     const tb = tbl.createTBody(), f2_ = d3.format('.2f'), p1 = d3.format('.1%');
     for (const [fund, a] of D) for (const r of a) {
@@ -1917,8 +1932,10 @@
   root && root.addEventListener('click', (ev) => {
     const u = ev.target.closest('button[data-aunit]');
     if (u) { AS.unit = u.dataset.aunit; for (const x of root.querySelectorAll('#a-unit button')) { x.classList.toggle('on', x === u); x.setAttribute('aria-pressed', x === u ? 'true' : 'false'); } for (const n of ['aHeat', 'aDrill', 'aMonthly', 'aSpecial', 'aGroups', 'aStrats']) dash.draw(n); return; }
+    const jp = ev.target.closest('button[data-jump]');
+    if (jp) { const h = root.querySelector('#' + jp.dataset.jump); if (h) h.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
     const tm = ev.target.closest('button[data-tmode]');
-    if (tm) { AT.mode = tm.dataset.tmode; for (const x of root.querySelectorAll('#a-tmode button')) { x.classList.toggle('on', x === tm); x.setAttribute('aria-pressed', x === tm ? 'true' : 'false'); } dash.draw('aTime'); return; }
+    if (tm) { AT.mode = tm.dataset.tmode; for (const x of root.querySelectorAll('#a-tmode button')) { x.classList.toggle('on', x === tm); x.setAttribute('aria-pressed', x === tm ? 'true' : 'false'); } const key = root.querySelector('#a-tkey-total'); if (key) key.hidden = AT.mode === 'share'; dash.draw('aTime'); return; }
     const p = ev.target.closest('button.pick[data-afund]'); if (!p) return;
     const pth = JSON.parse(p.dataset.apath || '[]'); aGo(p.dataset.afund, pth, true);
   });
