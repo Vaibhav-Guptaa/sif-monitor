@@ -1,9 +1,9 @@
 __pycache__/
 .DS_Store
 monitor/site/
-data/monitor/raw/*
-!data/monitor/raw/groww_aum.csv
-!data/monitor/raw/amfi_monthly/
-!data/monitor/raw/amfi_sif_monthly.csv
+# stored data is kept encrypted in data/vault/ (monitor/vault.py); never commit the readable copies
+data/monitor/raw/
+data/monitor/portfolios/
+data/monitor/ref/
 data/monitor/out/
 data/monitor/dash/
