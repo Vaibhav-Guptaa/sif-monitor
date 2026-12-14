@@ -1350,7 +1350,8 @@
   dash.draw('mNote', (el) => {
     const R = mrows(); if (!R) { el.textContent = '—'; return; }
     const gaps = [...new Set(R.filter((r) => r.deriv_ok === 0).map((r) => r.fund))];
-    el.textContent = 'Month-end portfolios Oct 2025 – Oct 2026 for ' + new Set(R.map((r) => r.fund)).size + ' funds, taken from the AMCs\' own monthly disclosures. Every percentage is of the fund\'s total NAV (the whole fund: shares, bonds and cash together) unless a chart says "within sleeve". ' + (gaps.length ? 'No futures or options rows were captured for ' + gaps.join(', ') + ', so their net equity, arbitrage and option figures are not shown (their cash, debt and cap figures are fine).' : '');
+    const ms = R.map((r) => r.month).sort(), mf = (m) => fmtMon(parseDate(m + '-01'));
+    el.textContent = 'Month-end portfolios ' + mf(ms[0]) + ' – ' + mf(ms[ms.length - 1]) + ' for ' + new Set(R.map((r) => r.fund)).size + ' funds, taken from the AMCs\' own monthly disclosures. Every percentage is of the fund\'s total NAV (the whole fund: shares, bonds and cash together) unless a chart says "within sleeve". ' + (gaps.length ? 'No futures or options rows were captured for ' + gaps.join(', ') + ', so their net equity, arbitrage and option figures are not shown (their cash, debt and cap figures are fine).' : '');
   });
   dash.draw('mAum', (el) => {
     const F = mfunds(); if (!F.length) { failNote(el, dash.data('monthly').status); return; }

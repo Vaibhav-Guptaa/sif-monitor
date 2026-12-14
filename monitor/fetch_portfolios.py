@@ -153,6 +153,41 @@ def infinity() -> list[str]:
     return got
 
 
+def _fix_styles(data: bytes) -> bytes:
+    """Some AMC workbooks (qsif, Nov 2026) carry font 'family' codes above 14, which openpyxl rejects. Drop those
+    attributes from xl/styles.xml; cell values are untouched."""
+    import io
+    import zipfile
+    zin = zipfile.ZipFile(io.BytesIO(data))
+    if "xl/styles.xml" not in zin.namelist():
+        return data
+    st = zin.read("xl/styles.xml").decode("utf-8", "replace")
+    fixed = re.sub(r'<family val="(\d+)"\s*/>', lambda m: "" if int(m.group(1)) > 14 else m.group(0), st)
+    if fixed == st:
+        return data
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for i in zin.infolist():
+            z.writestr(i, fixed.encode() if i.filename == "xl/styles.xml" else zin.read(i.filename))
+    return out.getvalue()
+
+
+def _is_portfolio(data: bytes) -> bool:
+    """True if some sheet has a SEBI-format holdings header ('Name of the Instrument' and '% to Net Assets' or similar)."""
+    import io
+    import openpyxl
+    try:
+        wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    except Exception:
+        return False
+    for ws in wb.worksheets:
+        for r in ws.iter_rows(max_row=40, values_only=True):
+            t = " ".join(str(c) for c in r if c is not None).lower()
+            if "instrument" in t and ("net asset" in t or "% to nav" in t or "% of nav" in t):
+                return True
+    return False
+
+
 def qsif() -> list[str]:
     """qsif (quant): the statutory-disclosures page loads its 'MONTHLY PORTFOLIO' list from a page method
     (POST statutorydisclosures.aspx/displaydisclouser, one call per year). One workbook holds every qsif strategy;
@@ -175,6 +210,10 @@ def qsif() -> list[str]:
             data = S.get("https://www.qsif.com" + quote(href if href.startswith("/") else "/" + href, safe="/"))
             if not data.startswith(b"PK"):
                 print(f"  ! qsif {ym}: not an xlsx")
+                continue
+            data = _fix_styles(data)
+            if not _is_portfolio(data):   # the list has carried expense-ratio (TER) files at times (seen 11 Dec 2026)
+                print(f"  ! qsif {ym}: not a portfolio file (no holdings header), skipped")
                 continue
             dest.write_bytes(data)
             got.append(dest.name)

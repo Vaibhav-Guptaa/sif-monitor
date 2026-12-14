@@ -126,7 +126,7 @@ def _llm_aliases() -> None:
     if f.exists():
         for holding, d in json.loads(f.read_text()).items():
             if d.get("amfi"):
-                ALIAS.setdefault(norm(holding), d["amfi"])
+                ALIAS.setdefault(norm(holding), norm(d["amfi"]))   # ALIAS values are norm() forms, like the table above
 
 
 _llm_aliases()
