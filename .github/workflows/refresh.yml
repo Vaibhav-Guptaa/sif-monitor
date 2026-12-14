@@ -27,6 +27,10 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install -r requirements.txt
+      - name: Open the encrypted data store (stops the run, keeping the live site, if the key is missing)
+        run: python monitor/vault.py open
+        env:
+          DATA_KEY: ${{ secrets.DATA_KEY }}
       - name: Refresh NAVs, portfolios, analytics (LLM upkeep runs only if the ANTHROPIC_API_KEY secret is set)
         run: python monitor/run.py
         env:
@@ -38,11 +42,19 @@ jobs:
           SITE_PASSWORD_2: ${{ secrets.SITE_PASSWORD_2 }}
           SITE_PASSWORD_3: ${{ secrets.SITE_PASSWORD_3 }}
           SITE_PASSWORD_4: ${{ secrets.SITE_PASSWORD_4 }}
-      - name: Keep new portfolio snapshots and the AUM log
+      - name: Keep new portfolio snapshots and the AUM log (encrypted once the DATA_KEY secret is set)
+        env:
+          DATA_KEY: ${{ secrets.DATA_KEY }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/monitor/portfolios data/monitor/raw/groww_aum.csv data/monitor/ref/*.json
+          if [ -n "$DATA_KEY" ]; then
+            python monitor/vault.py seal
+            git add -A data/vault
+            git ls-files --error-unmatch data/monitor/ref >/dev/null 2>&1 && git add data/monitor/portfolios data/monitor/raw/groww_aum.csv data/monitor/ref/*.json || true
+          else
+            git add data/monitor/portfolios data/monitor/raw/groww_aum.csv data/monitor/ref/*.json
+          fi
           git diff --cached --quiet || { git commit -m "Data refresh $(date -u +%F)"; git push; }
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
