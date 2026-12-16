@@ -75,6 +75,9 @@ def main() -> None:
         time.sleep(0.3)
         b = brand(r["amc"], scheme)
         recs = hist["records"]
+        latest = S.amfi_date(r["date"])  # AMFI's daily SIF_NAVAll file can be a day ahead of its history service
+        if latest and (not recs or latest > recs[-1][0]):
+            recs = recs + [(latest, r["nav"], "")]
         strategies.append(dict(code=r["code"], isin=r["isin"], brand=b, sponsor=SPONSOR.get(b, ""),
                                scheme=scheme, category=r["category"], nav_name=hist["nav_name"],
                                first_nav_date=recs[0][0] if recs else "", n_navs=len(recs)))
@@ -123,8 +126,16 @@ def main() -> None:
     print(f"  Groww cross-check: {ne}/{nb} shared dates identical; filled {sum(len(c['only_groww'].split(';')) for c in checks if c['only_groww'])} dates AMFI lacks")
 
     bench = []
+    try:
+        latest = S.mf_latest(code for code, _ in S.BENCH_FUNDS.values())
+    except Exception as exc:
+        print(f"  ! AMFI NAVAll: {exc}", file=sys.stderr)
+        latest = {}
     for sid, (code, _label) in S.BENCH_FUNDS.items():
-        bench += [(d, sid, v) for d, v in S.mf_history(code)]
+        h = S.mf_history(code)
+        if code in latest and (not h or latest[code][0] > h[-1][0]):
+            h = h + [latest[code]]  # history service lags the daily file
+        bench += [(d, sid, v) for d, v in h]
         time.sleep(0.3)
     bench += [(d, "nifty50", v) for d, v in S.nifty_price(want=max((d for d, *_ in navrows), default=None))]
     with open(RAW / "bench.csv", "w", newline="") as f:

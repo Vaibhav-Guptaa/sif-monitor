@@ -134,6 +134,33 @@ def mf_history(code: int, start: str = "2025-01-01", end: str | None = None) -> 
         return sorted(out)
 
 
+MF_NAVALL = "https://portal.amfiindia.com/spages/NAVAll.txt"
+
+
+def amfi_date(s: str) -> str | None:
+    """'15-Dec-2026' (AMFI daily files) -> '2026-12-15'."""
+    try:
+        return datetime.strptime(s.strip(), "%d-%b-%Y").date().isoformat()
+    except ValueError:
+        return None
+
+
+def mf_latest(codes) -> dict[int, tuple[str, float]]:
+    """Latest NAV per mutual-fund scheme code from AMFI's daily NAVAll.txt. AMFI's history API can lag this file by
+    a day or more, so the latest point is taken from here when the history stops short."""
+    want, out = {str(c) for c in codes}, {}
+    for line in get(MF_NAVALL).decode("utf-8", "replace").splitlines():
+        p = line.strip().split(";")
+        if len(p) >= 6 and p[0] in want:
+            try:
+                d = amfi_date(p[-1])
+                if d:
+                    out[int(p[0])] = (d, float(p[-2]))
+            except ValueError:
+                pass
+    return out
+
+
 def nifty_price(start: str = "2025-01-01", want: str | None = None) -> list[tuple[str, float]]:
     """Nifty 50 closes from Yahoo. The benchmark calendar is built on these dates, so a missing latest close would
     hold every benchmark at the previous day. want = the latest date AMFI has fund NAVs for: if Yahoo's series ends
