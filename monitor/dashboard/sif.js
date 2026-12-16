@@ -3,7 +3,8 @@
   const root = document.getElementById('sif');
   // vivid, high-contrast series colours on a light page (fixed here so the claude.ai and static copies match)
   // nine clearly different hues; a 10th+ series reuses a hue with a dashed line (see mfdash), never a second shade
-  const C = ['#257de0', '#f47230', '#008a17', '#6a4ce2', '#ec4647', '#ee7fac', '#f2a600', '#8c5a3c', '#111827'];
+  // every pair at least 17 OKLab units apart for normal vision (old orange/red pair was 9, easy to confuse)
+  const C = ['#1f6fd1', '#ff4f00', '#1b9e3e', '#5b2a86', '#ff7eb6', '#14b8c4', '#7a4a2a', '#111827', '#9acd32'];
   const col = (i) => C[i % Math.max(C.length, 1)] || 'var(--color-fg)';
   if (root) {
     root.style.setProperty('--sif-c-open', col(0));
