@@ -161,6 +161,28 @@ def mf_latest(codes) -> dict[int, tuple[str, float]]:
     return out
 
 
+def nse_nifty_closes(after: str, until: str) -> list[tuple[str, float]]:
+    """Nifty 50 official closes from NSE's public daily archive (ind_close_all_DDMMYYYY.csv) for weekdays after
+    `after` up to `until`. Days with no file (holidays) are skipped."""
+    out = []
+    d = date.fromisoformat(after) + timedelta(days=1)
+    end = date.fromisoformat(until)
+    while d <= end:
+        if d.weekday() < 5:
+            try:
+                text = get(f"https://archives.nseindia.com/content/indices/ind_close_all_{d:%d%m%Y}.csv",
+                           timeout=30, tries=2).decode("utf-8", "replace")
+                for line in text.splitlines():
+                    p = line.split(",")
+                    if p[0].strip() == "Nifty 50" and len(p) > 5:
+                        out.append((d.isoformat(), round(float(p[5]), 2)))
+                        break
+            except Exception:
+                pass
+        d += timedelta(days=1)
+    return out
+
+
 def nifty_price(start: str = "2025-01-01", want: str | None = None) -> list[tuple[str, float]]:
     """Nifty 50 closes from Yahoo. The benchmark calendar is built on these dates, so a missing latest close would
     hold every benchmark at the previous day. want = the latest date AMFI has fund NAVs for: if Yahoo's series ends
@@ -177,6 +199,10 @@ def nifty_price(start: str = "2025-01-01", want: str | None = None) -> list[tupl
         out = [(d.strftime("%Y-%m-%d"), round(float(c), 2)) for d, c in zip(h.index, h["Close"])
                if d.strftime("%Y-%m-%d") != live]
         if not want or (out and out[-1][0] >= want):
+            return out
+        out = out + nse_nifty_closes(out[-1][0] if out else start, want)  # official NSE close when Yahoo lags
+        if out and out[-1][0] >= want:
+            print(f"  Nifty 50: Yahoo lags; closes to {want} taken from NSE's daily index archive")
             return out
         time.sleep(60 * (attempt + 1))
     print(f"  WARNING: Yahoo Nifty 50 ends {out[-1][0] if out else 'empty'}, fund NAVs reach {want}; "
