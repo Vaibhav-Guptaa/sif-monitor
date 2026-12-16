@@ -272,6 +272,7 @@
   // ---------- scoreboard ----------
   // returns shown % a year (compound, actual days) by default; the toggle switches to plain period returns
   const retKey = (c) => (S.annual && c.startsWith('ret_') && c !== 'ret_1m' ? c + '_ann' : c);   // a month annualised (x12) is noise
+  const RF = 5.5;   // risk-free rate for Sharpe, % a year (fixed)
   const NO_SHARPE = new Set(['debt65', 'liquid']);   // near-zero volatility makes their Sharpe meaningless
   seg('sif-annual', 'data-annual', 'annualStr', () => { S.annual = S.annualStr !== 'period'; redraw('score', 'scatter', 'scnote'); });
   const SCORE_COLS = ['brand', 'first_date', 'days_live', 'aum', 'ret_1m', 'ret_3m', 'ret_6m', 'ret_1y', 'ret_inception', 'vol_life', 'vol_1y', 'vol_60d', 'vol60_max_12m', 'vol60_min_12m', 'beta_life', 'beta_dimson', 'beta_60d', 'beta_20d', 'beta60_max_12m', 'beta60_min_12m', 'alpha', 'sharpe_life', 'sharpe_6m', 'sharpe_1y', 'max_dd', 'dd_now', 'up_capture', 'down_capture'];
@@ -336,7 +337,7 @@
   });
 
   // ---------- time series ----------
-  const TS_TITLE = { idx: 'Growth of ₹100', dd: 'Drawdown from peak, %', vol60: 'Rolling 60-day volatility, % a year', vol20: 'Rolling 20-day volatility, % a year', beta60: 'Rolling 60-day beta to Nifty 50', beta20: 'Rolling 20-day beta to Nifty 50', ret1m: 'Trailing 1-month return, %', ret3m: 'Trailing 3-month return, %', ret6m: 'Trailing 6-month return, %', ret12m: 'Trailing 12-month return, %', sharpe6m: 'Trailing 6-month Sharpe ratio versus the liquid fund' };
+  const TS_TITLE = { idx: 'Growth of ₹100', dd: 'Drawdown from peak, %', vol60: 'Rolling 60-day volatility, % a year', vol20: 'Rolling 20-day volatility, % a year', beta60: 'Rolling 60-day beta to Nifty 50', beta20: 'Rolling 20-day beta to Nifty 50', ret1m: 'Trailing 1-month return, %', ret3m: 'Trailing 3-month return, %', ret6m: 'Trailing 6-month return, %', ret12m: 'Trailing 12-month return, %', sharpe6m: 'Trailing 6-month Sharpe ratio, risk-free 5.5% a year' };
   dash.draw('tstitle', (el) => { el.textContent = TS_TITLE[S.metric]; });
 
   function chartFrame(el, height) {
@@ -479,8 +480,6 @@
     if (!tb) return;
     const D = daily(); const nr = new Map();
     const nf = (D.get('nifty50') || []);
-    const liquid = D.get('liquid') || [];
-    const liquidOnOrBefore = d3.bisector((r) => r.date).right;
     for (let i = 1; i < nf.length; i++) nr.set(nf[i].ds, nf[i].idx / nf[i - 1].idx - 1);
     tb.replaceChildren();
     const rowsS = series.map((s) => {
@@ -499,11 +498,7 @@
       } else if (s.id === 'nifty50') beta = 1;
       const days = Math.max((a[a.length - 1].date - a[0].date) / 864e5, 1);
       const ann = (Math.pow(1 + ret / 100, 365 / days) - 1) * 100;
-      const first = liquid[liquidOnOrBefore(liquid, a[0].date) - 1];
-      const last = liquid[liquidOnOrBefore(liquid, a[a.length - 1].date) - 1];
-      const liquidReturn = first && last && last.date > first.date
-        ? (Math.pow(last.idx / first.idx, 365 / days) - 1) * 100 : NaN;
-      const sh = NO_SHARPE.has(s.id) || !(vol > 0) ? NaN : (ann - liquidReturn) / vol;
+      const sh = NO_SHARPE.has(s.id) || !(vol > 0) ? NaN : (ann - RF) / vol;
       return { s, ret, ann, vol, sh, mdd, beta, from: a[0].date, short: days < 365 };
     }).sort((p, q) => q.ann - p.ann);
     for (const r of rowsS) {

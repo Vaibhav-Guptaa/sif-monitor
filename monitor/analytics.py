@@ -28,6 +28,7 @@ RAW = ROOT / "data" / "monitor" / "raw"
 OUT = ROOT / "data" / "monitor" / "out"
 DEBT = 0.075
 AN = 252
+RF = 0.055  # risk-free rate for every Sharpe ratio: 5.5% a year, fixed (user-set, 16 Dec 2026)
 
 
 def load():
@@ -86,17 +87,10 @@ def stats(s: pd.Series, nifty: pd.Series, liquid: pd.Series, tri: pd.Series | No
         g = last / b0
         return ((g ** (365 / dd_) - 1) if ann else (g - 1)) * 100
 
-    def lq_ann(start):
-        """Annualised liquid-fund return from `start` to the last date: the risk-free rate for that window."""
-        base = lq[lq.index <= start]
-        b0, bd = (base.iloc[-1], base.index[-1]) if len(base) else (lq.iloc[0], lq.index[0])
-        days = max((d1 - bd).days, 1)
-        return (lq.iloc[-1] / b0) ** (365 / days) - 1 if np.isfinite(b0) and b0 > 0 else np.nan
-
     def sharpe(ann_ret, x, start):
-        """(annualised return - liquid-fund return over the same window) / annualised volatility."""
+        """(annualised return - 5.5% risk-free) / annualised volatility."""
         v_ = vol(x)
-        rf = lq_ann(start)
+        rf = RF
         return (ann_ret / 100 - rf) / (v_ / 100) if (np.isfinite(ann_ret) and np.isfinite(rf) and v_ and np.isfinite(v_)) else np.nan
 
     def vol(x):
@@ -121,7 +115,6 @@ def stats(s: pd.Series, nifty: pd.Series, liquid: pd.Series, tri: pd.Series | No
     up_cap = r[up].sum() / rn[up].sum() * 100 if rn[up].sum() else np.nan
     dn_cap = r[dn].sum() / rn[dn].sum() * 100 if rn[dn].sum() else np.nan
     dd = s / s.cummax() - 1
-    lq_ret = (lq.iloc[-1] / lq.iloc[0]) ** (1 / yrs) - 1 if yrs > 0 else np.nan
     v = vol(r)
     return dict(
         first_date=d0.date().isoformat(), last_date=d1.date().isoformat(), months=round(yrs * 12, 1),
@@ -138,11 +131,11 @@ def stats(s: pd.Series, nifty: pd.Series, liquid: pd.Series, tri: pd.Series | No
         max_dd=float(dd.min() * 100), dd_now=float(dd.iloc[-1] * 100),
         worst_day=float(r.min() * 100) if len(r) else np.nan, best_day=float(r.max() * 100) if len(r) else np.nan,
         pos_days=float((r > 0).mean() * 100) if len(r) else np.nan,
-        sharpe=((cagr / 100 - lq_ret) / (v / 100)) if (yrs >= 0.5 and v) else np.nan,
+        sharpe=((cagr / 100 - RF) / (v / 100)) if (yrs >= 0.5 and v) else np.nan,
         # annualised versions of every window (compound, actual days), so funds of any age compare on one footing
         ret_1m_ann=ret_since(30, True), ret_3m_ann=ret_since(91, True), ret_6m_ann=ret_since(182, True),
         ret_1y_ann=ret_since(365, True), ret_inception_ann=(((last / first) ** (365 / max((d1 - d0).days, 1)) - 1) * 100) if yrs >= 0.25 else np.nan,
-        # Sharpe ratio: (annualised return - liquid-fund return over the same window) / annualised volatility of daily returns
+        # Sharpe ratio: (annualised return - 5.5% risk-free) / annualised volatility of daily returns
         sharpe_life=sharpe((((last / first) ** (365 / max((d1 - d0).days, 1)) - 1) * 100) if yrs >= 0.25 else np.nan, r, d0),
         sharpe_6m=sharpe(ret_since(182, True), r[r.index > d1 - pd.Timedelta(days=182)], d1 - pd.Timedelta(days=182)),
         sharpe_1y=sharpe(ret_since(365, True), r[r.index > d1 - pd.Timedelta(days=365)], d1 - pd.Timedelta(days=365)),
@@ -153,7 +146,7 @@ def rolling(s: pd.Series, nifty: pd.Series, liquid: pd.Series | None = None) -> 
     s = s.dropna()
     n = nifty.reindex(s.index).ffill()
     lq = liquid.reindex(s.index).ffill() if liquid is not None else None
-    rf6 = (((1 + trailing(lq, 182) / 100) ** (365 / 182) - 1) if lq is not None else np.nan)
+    rf6 = RF
     r, rn = s.pct_change(), n.pct_change()
     cov = r.rolling(60, min_periods=40).cov(rn)
     var = rn.rolling(60, min_periods=40).var()
