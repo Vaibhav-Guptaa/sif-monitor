@@ -89,7 +89,7 @@ ALIAS = {
 }
 # Former NSE symbols -> current ones on AMFI's list (NSE archive: INE214T01019 traded as LTIM to 26 Feb 2026, LTM after)
 SYMBOL_ALIAS = {"LTIM": "LTM"}
-# Option lines that carry an NSE symbol instead of a name: 'AMBERONNSEDEC2026OPT C 6600.000' (WhiteOak on Groww)
+# Option lines that carry an NSE symbol instead of a name: 'AMBERONNSEDEC2026OPT C 6600.000' (WSIF, The Wealth Company Mutual Fund per its Groww scheme record, 30 Nov 2026)
 NSE_CODE = re.compile(r"^\s*([A-Z0-9&-]+?)ONNSE(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\d{4}(?:OPT|FUT)\b", re.I)
 DERIV_WORD = re.compile(r"\b(CALL|PUT|CE|PE|FUT|FUTURES?|OPTIONS?)\b", re.I)
 # Groww shows ISIN INE155A01022 (now Tata Motors Passenger Vehicles, after the Oct 2025 demerger) as "Tata Motors Ltd";
