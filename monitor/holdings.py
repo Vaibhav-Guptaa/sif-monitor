@@ -80,7 +80,18 @@ ALIAS = {
     "sun pharmaceuticals industries": "sun pharmaceutical industries",
     "apollo hospitals enterprise": "apollo hospitals enterprises", "shree cement": "shree cements",
     "akzo nobel": "jsw dulux",
+    # NSE bhavcopy archive, same ISIN under the new symbol: CADILAHC -> ZYDUSLIFE (INE010B01027, 7 Mar 2022),
+    # NIITTECH -> COFORGE (INE591G01017, 20 Aug 2020), GMRINFRA -> GMRAIRPORT (INE776C01039, 11 Dec 2024);
+    # REC (RECLTD, INE020B01018) was Rural Electrification Corporation; KPRMILL is 'K.P.R. Mill Ltd.' on AMFI's list
+    "cadila healthcare": "zydus lifesciences", "n i i t technologies": "coforge", "niit technologies": "coforge",
+    "gmr infrastructure": "gmr airports", "rural electrification": "rec", "g a i l": "gail", "kpr mills": "k p r mill",
+    "kpr mill": "k p r mill",
 }
+# Former NSE symbols -> current ones on AMFI's list (NSE archive: INE214T01019 traded as LTIM to 26 Feb 2026, LTM after)
+SYMBOL_ALIAS = {"LTIM": "LTM"}
+# Option lines that carry an NSE symbol instead of a name: 'AMBERONNSEDEC2026OPT C 6600.000' (WhiteOak on Groww)
+NSE_CODE = re.compile(r"^\s*([A-Z0-9&-]+?)ONNSE(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)\d{4}(?:OPT|FUT)\b", re.I)
+DERIV_WORD = re.compile(r"\b(CALL|PUT|CE|PE|FUT|FUTURES?|OPTIONS?)\b", re.I)
 # Groww shows ISIN INE155A01022 (now Tata Motors Passenger Vehicles, after the Oct 2025 demerger) as "Tata Motors Ltd";
 # checked against Arudha's official Sep 2026 file. Applied to Groww lines only, since "Tata Motors Ltd" is also the
 # listed commercial-vehicle company.
@@ -131,6 +142,26 @@ def _llm_aliases() -> None:
 
 _llm_aliases()
 CAP_ISIN, CAP_NAME = load_caps()
+
+
+def _symbols() -> dict:
+    """NSE symbol (BSE symbol where AMFI gives no NSE one, e.g. MCX) -> AMFI record; '&' and '-' dropped ('GVT&D' -> 'GVTD')."""
+    key = lambda s: re.sub(r"[^A-Z0-9]", "", s.upper())
+    out = {key(r["nse"]): r for r in CAP_ISIN.values() if r["nse"]}
+    for r in CAP_ISIN.values():
+        if not r["nse"] and r["bse"]:
+            out.setdefault(key(r["bse"]), r)
+    return out
+
+
+CAP_SYM = _symbols()
+
+
+def symbol_name(sym: str) -> str:
+    """AMFI company name for an NSE symbol, else the symbol itself."""
+    s = re.sub(r"[^A-Z0-9]", "", sym.upper())
+    rec = CAP_SYM.get(SYMBOL_ALIAS.get(s, s))
+    return rec["name"] if rec else sym
 
 
 def _listing() -> tuple[dict, dict]:
@@ -275,6 +306,16 @@ def opt_type(name: str):
 
 
 def underlying_name(name: str) -> str:
+    m = NSE_CODE.match(name)
+    if m:                                                                              # AMBERONNSEDEC2026OPT C 6600
+        return symbol_name(m.group(1))
+    n = _underlying(name)
+    if DERIV_WORD.search(name) and re.fullmatch(r"[A-Z][A-Z0-9&-]{1,19}", n):           # CALL AXISBANK 29-Dec-2026 1520
+        return symbol_name(n)
+    return n
+
+
+def _underlying(name: str) -> str:
     n = re.sub(r"\b(CALL|PUT|CE|PE|FUT|FUTURES?|OPTIONS?|COVERED)\b", " ", name, flags=re.I)
     n = re.sub(r"\d{1,2}[./-]\d{1,2}[./-]\d{2,4}.*$", "", n)                       # 27.10.2026, 27/10/26
     n = re.sub(r"\d{1,2}[- ]?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[- ]?\d{2,4}.*$", "", n, flags=re.I)
