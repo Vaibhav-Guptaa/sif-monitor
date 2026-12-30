@@ -726,10 +726,32 @@ def parse_tata(rows: list[tuple], path: Path, fund: str) -> dict:
                 source="official", file=path.name)
 
 
-def parse_official(path: Path, fund: str):
+def sheet_for(wb, want: str):
+    """The worksheet whose first rows name the wanted strategy (and that has a portfolio header), else None."""
+    for w in wb.worksheets:
+        top = " ".join(str(c) for r in w.iter_rows(max_row=6, values_only=True) for c in r if c)
+        if re.search(want, top, re.I) and not re.match(r"index\b", w.title, re.I):
+            try:
+                find_header([tuple(r) for r in w.iter_rows(max_row=40, values_only=True)])
+            except ValueError:
+                continue
+            return w
+    return None
+
+
+def parse_official(path: Path, fund: str, want: str | None = None):
+    """want: regex naming another strategy's sheet in a multi-strategy AMC workbook (default: the hybrid fund)."""
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     top = [tuple(r) for r in wb.worksheets[0].iter_rows(max_row=6, values_only=True)]
     toptext = " ".join(str(c) for r in top for c in r if c)
+    if want:
+        ws_ = sheet_for(wb, want)
+        if ws_ is None:
+            raise ValueError(f"no sheet for /{want}/")
+        if re.search(r"titanium", want, re.I):
+            ws_.reset_dimensions()
+            return parse_tata([tuple(r) for r in ws_.iter_rows(values_only=True)], path, fund)
+        return _parse_generic(ws_, path, fund)
     tsheet = ("THLSFSIF" if "THLSFSIF" in wb.sheetnames else
               next((n for n in wb.sheetnames if re.search(r"titanium hybrid", n, re.I)), None) or
               (wb.sheetnames[0] if re.search(r"Titanium Hybrid", toptext, re.I) else None))
@@ -754,6 +776,10 @@ def parse_official(path: Path, fund: str):
                 continue
             ws = w
             break
+    return _parse_generic(ws, path, fund)
+
+
+def _parse_generic(ws, path: Path, fund: str):
     rows = [tuple(r) for r in ws.iter_rows(values_only=True)]
     asof = None
     for r in rows[:8]:
@@ -1242,7 +1268,7 @@ def summarise(p: dict) -> tuple[dict, list[dict]]:
             b = "Sovereign" if ("SOVEREIGN" in r or l["kind"] == "GSEC") else "AAA / A1+" if ("AAA" in r or "A1+" in r) \
                 else "AA" if "AA" in r else "Below AA / unrated" if r else "Unrated"
             debt_rating[b] += l["pct"]
-    stocks_etc = agg["EQ"] + agg["REIT"] + agg["MF"] + agg["OPT"] + agg["IDXOPT"]
+    stocks_etc = agg["EQ"] + agg["REIT"] + agg["MF"] + agg["OPT"] + agg["IDXOPT"] + agg["COMM"]
     # ---- trading strategies, stock by stock: every rupee of a held stock lands in exactly one bucket ----
     pos = defaultdict(lambda: defaultdict(float))   # key -> {fs: short fut, fl: long fut, cw, pw, cb, pb, uw, ub}
     for l in L:
@@ -1328,7 +1354,7 @@ def summarise(p: dict) -> tuple[dict, list[dict]]:
         # Groww lists futures at notional with an offsetting cash line; cash is therefore the residual after stocks,
         # options, debt, money market, REITs/InvITs and fund units (the project's convention), as for official files.
         cash=(100 - stocks_etc - agg["DEBT"] - agg["GSEC"] - agg["MM"] - agg["IRS"]) if p["source"] == "groww" else agg["CASH"],
-        reit_invit=agg["REIT"],
+        reit_invit=agg["REIT"], commodity=agg["COMM"], commodity_fut=agg["COMMFUT"],
         mf_units=agg["MF"], irs=agg["IRS"],
         debt_cash_residual=(100 - stocks_etc) if p["source"] == "groww_page" else None,
         hedged_same_stock=hedged, unhedged_long=unhedged, naked_stock_short=naked_short,
@@ -1395,27 +1421,112 @@ def trades(prev: dict, cur: dict) -> list[dict]:
     return out
 
 
+# Other strategies whose books sit in a multi-strategy AMC workbook already fetched for the hybrid fund:
+# strategy key -> (folder holding the workbooks, regex naming the strategy's sheet). Sheet titles read 23 Dec 2026.
+OFFICIAL_SHEETS = {
+    "sif-163": ("altiva", r"altiva equity long-short fund"),      # AEEQLS
+    "sif-120": ("altiva", r"altiva equity ex-top 100"),           # AEXTLS
+    "sif-1": ("qsif", r"qsif equity long short fund"),            # qSIF1
+    "sif-23": ("qsif", r"qsif equity ex top 100"),                # qSIF3
+    "sif-90": ("qsif", r"qsif active asset allocator"),           # qSIF4
+    "sif-116": ("qsif", r"qsif sector rotation"),                 # qSIF5
+    "sif-99": ("titanium", r"titanium equity long"),              # TELSFSIF
+    "sif-167": ("titanium", r"titanium active asset allocator"),  # TAAALSSIF
+    "sif-159": ("magnum", r"magnum equity ex-top 100"),           # SIFMEEX100LSF
+}
+
+
+COMMODITY = re.compile(r"\b(gold|silver|crude|natural gas|copper|zinc|aluminium|etcd)\b", re.I)
+
+
+def commodity_fix(p: dict) -> dict:
+    """Exchange-traded commodity lines (gold, silver, ETCDs) that a source files under equity or stock futures.
+    COMMFUT: commodity futures / ETCDs (exposure, no capital); COMM: physical commodity (a funded holding).
+    Gold and silver ETFs stay as fund units."""
+    for l in p["lines"]:
+        if l["kind"] in ("EQ", "FUT") and COMMODITY.search(l["name"]) and not re.search(r"\b(etf|fund|bees|ltd|limited|co|corp|corporation|company|industries|finance|india)\b", l["name"], re.I):
+            l["kind"] = "COMMFUT" if re.search(r"future|etcd|\bfut\b", l["name"] + " " + l.get("inst", ""), re.I) else "COMM"
+    return p
+
+
+def fill_option_values(off: dict, gp: dict) -> int:
+    """Official files that list stock options only as placeholders (e.g. Platinum: +/-0.0001%, no value): take the
+    values from Groww's copy of the same month, per underlying and option type, split evenly across the file's lines."""
+    from collections import defaultdict
+    opts = [l for l in off["lines"] if l["kind"] == "OPT"]
+    types = defaultdict(set)   # call / put type the file leaves out: take Groww's when it shows one type for the stock
+    for l in gp["lines"]:
+        if l["kind"] == "OPT" and l.get("opt"):
+            types[ukey(l["under"])].add(l["opt"])
+    for l in opts:
+        t = types.get(ukey(l["under"]))
+        if not l.get("opt") and t and len(t) == 1:
+            l["opt"] = next(iter(t))
+            l["type_from"] = "groww"
+    if not opts or any(l.get("mv_lakh") or abs(l["pct"] or 0) > 2e-4 for l in opts):
+        return 0
+    gv = defaultdict(float)
+    for l in gp["lines"]:
+        if l["kind"] == "OPT" and l.get("opt"):
+            gv[(ukey(l["under"]), l["opt"])] += l["pct"] or 0.0
+    by = defaultdict(list)
+    for l in opts:
+        by[(ukey(l["under"]), l.get("opt") or "")].append(l)
+    n = 0
+    for k, ls in by.items():
+        v = gv.get(k)
+        if v is None:
+            continue
+        for l in ls:
+            l["pct"] = v / len(ls)
+            l["mv_lakh"] = l["pct"] * off["net_assets_cr"] if off.get("net_assets_cr") else None   # cr x % = lakh
+            l["value_from"] = "groww"
+            n += 1
+    off["option_values_from_groww"] = n
+    return n
+
+
+def collect(fund: str) -> list:
+    """Every month-end book for one strategy, oldest first: official AMC files win; Groww fills months without one."""
+    ports = []
+    own = sorted((PORT / fund).glob(f"{fund}_hybrid_*.xlsx")) if (PORT / fund).exists() else []
+    own += sorted((PORT / fund).glob(f"{fund}_official_*.xlsx")) if (PORT / fund).exists() else []
+    for f in own:
+        try:
+            ports.append(parse_official(f, fund))
+        except Exception as exc:  # report and continue; a new AMC layout needs a look
+            print(f"  ! {f.name}: {exc}")
+    if fund in OFFICIAL_SHEETS:
+        folder, want = OFFICIAL_SHEETS[fund]
+        for f in sorted((PORT / folder).glob(f"{folder}_hybrid_*.xlsx")) if (PORT / folder).exists() else []:
+            try:
+                ports.append(parse_official(f, fund, want))
+            except ValueError:
+                pass  # this month's workbook has no sheet for the strategy (not launched yet)
+            except Exception as exc:
+                print(f"  ! {f.name} [{fund}]: {exc}")
+    have = {(p["asof"] or "")[:7] for p in ports}  # an official file for the month wins
+    for gf in sorted((PORT / fund).glob("groww_*.json")) if (PORT / fund).exists() else []:
+        gp = parse_groww_api(gf, fund)
+        if gp["asof"][:7] not in have:
+            ports.append(gp)
+            have.add(gp["asof"][:7])
+        else:
+            for p in ports:
+                if (p["asof"] or "")[:7] == gp["asof"][:7] and p["source"] == "official":
+                    fill_option_values(p, gp)
+    g = GROWW / f"{fund}.txt"
+    if g.exists() and "2026-09" not in have:
+        ports.append(parse_groww(g, fund))
+    ports.sort(key=lambda p: p["asof"] or "")
+    return [commodity_fix(p) for p in ports]
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     summaries, all_lines, changes, srcs = [], [], [], []
     for fund, (code, brand, page, category) in all_funds().items():
-        files = sorted((PORT / fund).glob(f"{fund}_hybrid_*.xlsx")) if (PORT / fund).exists() else []
-        ports = []
-        for f in files:
-            try:
-                ports.append(parse_official(f, fund))
-            except Exception as exc:  # report and continue; a new AMC layout needs a look
-                print(f"  ! {f.name}: {exc}")
-        have = {(p["asof"] or "")[:7] for p in ports}  # an official file for the month wins
-        for gf in sorted((PORT / fund).glob("groww_*.json")) if (PORT / fund).exists() else []:
-            gp = parse_groww_api(gf, fund)
-            if gp["asof"][:7] not in have:
-                ports.append(gp)
-                have.add(gp["asof"][:7])
-        g = GROWW / f"{fund}.txt"
-        if g.exists() and "2026-09" not in have:
-            ports.append(parse_groww(g, fund))
-        ports.sort(key=lambda p: p["asof"] or "")
+        ports = collect(fund)
         for p in ports:
             s, L = summarise(p)
             s["brand"], s["code"], s["category"] = brand, code, category

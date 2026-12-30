@@ -4,7 +4,7 @@
 2. fetch_portfolios   new official portfolio files from AMC sites that serve them to scripts (Arudha, iSIF, Infinity, qsif);
                       Groww snapshot of every hybrid fund's latest portfolio and AUM
 3. analytics          returns, volatility, beta, alpha, drawdown, capture
-4. holdings           construction, cap split, concentration, trades
+4. holdings           construction, cap split, concentration, trades; structures: sleeves decoded line by line
 5. build              dashboard files in data/monitor/dash/
 """
 import sys
@@ -20,6 +20,7 @@ import holdings  # noqa: E402
 import llm_assist  # noqa: E402
 import prices  # noqa: E402
 import attribution  # noqa: E402
+import structures  # noqa: E402
 import importlib  # noqa: E402
 
 if __name__ == "__main__":
@@ -45,4 +46,8 @@ if __name__ == "__main__":
     if got["names"]:
         importlib.reload(holdings); holdings.main()   # re-band the newly matched stocks
     attribution.main()                                # what drove each fund's return since its last disclosure
+    try:                                              # strategy map: every book split into sleeves (NSE bhavcopy matched)
+        structures.main([(p, b, c) for f, (code, b, page, c) in holdings.all_funds().items() for p in holdings.collect(f)])
+    except Exception as exc:
+        print(f"  ! structures: {exc}")
     print("5/5 build");         build.main()

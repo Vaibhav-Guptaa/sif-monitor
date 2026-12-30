@@ -129,7 +129,13 @@
 .sif-viewlink a { font-weight: 600; color: var(--color-accent, #2563eb); text-decoration: none; border: 1px solid var(--color-border-line); border-radius: 999px; padding: 4px 12px; background: var(--color-panel); }
 .sif-viewlink a:hover { border-color: currentColor; }
 .sif > [data-pane] { display: none; }
-.sif[data-view="summary"] > [data-pane="summary"], .sif[data-view="monthly"] > [data-pane="monthly"], .sif[data-view="ledgers"] > [data-pane="ledgers"], .sif[data-view="attribution"] > [data-pane="attribution"] { display: grid; }
+.sif[data-view="summary"] > [data-pane="summary"], .sif[data-view="monthly"] > [data-pane="monthly"], .sif[data-view="ledgers"] > [data-pane="ledgers"], .sif[data-view="attribution"] > [data-pane="attribution"], .sif[data-view="strategies"] > [data-pane="strategies"] { display: grid; }
+.sif .s-chip { display: inline-block; font-size: 11px; padding: 1px 6px; margin: 1px 3px 1px 0; border-radius: 4px; border: 1px solid var(--color-border-line); white-space: nowrap; }
+.sif .s-chip i { font-style: normal; font-family: var(--sif-num); color: var(--color-fg-muted); margin-left: 4px; }
+.sif table.s-map td.n { min-width: 46px; }
+.sif table.s-map tr.sel td { box-shadow: inset 0 2px 0 var(--color-accent), inset 0 -2px 0 var(--color-accent); }
+.sif table.s-map tbody tr { cursor: pointer; }
+.sif .s-grp th { font-size: 10.5px; color: var(--color-fg-muted); font-weight: 500; text-align: center; border-bottom: 1px solid var(--color-border-line); }
 .sif [data-pane="ledgers"] td.w { white-space: normal; min-width: 220px; max-width: 420px; text-align: left; line-height: 1.4; }
 .sif [data-pane="ledgers"] th { cursor: pointer; }
 .sif [data-pane="ledgers"] input[type=search] { font: inherit; padding: 6px 10px; border: 1px solid var(--color-border-line); border-radius: 8px; min-width: 240px; }
@@ -137,7 +143,12 @@
 .sif [data-pane="ledgers"] thead th { position: sticky; top: 0; background: var(--color-panel); z-index: 1; }
 .sif .pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
 .sif[data-view] > :not(.sif-head):not([data-pane]) { display: none !important; }
-.sif [data-pane="monthly"] h2 { font-size: 15px; margin: 6px 0 0; }
+.sif [data-pane="monthly"] h2, .sif [data-pane="strategies"] h2 { font-size: 15px; margin: 6px 0 0; }
+.sif [data-pane="strategies"] td.w { white-space: normal; min-width: 200px; max-width: 420px; text-align: left; line-height: 1.4; }
+.sif [data-pane="strategies"] th { cursor: pointer; }
+.sif [data-pane="strategies"] input[type=search] { font: inherit; padding: 6px 10px; border: 1px solid var(--color-border-line); border-radius: 8px; min-width: 240px; }
+.sif [data-pane="strategies"] .sif-tablewrap { max-height: 72vh; overflow: auto; }
+.sif [data-pane="strategies"] thead th { position: sticky; top: 0; background: var(--color-panel); z-index: 1; }
 .sif [data-pane="monthly"] .sif-chart { width: 100%; max-width: none; }
 .sif [data-pane="monthly"] select, .sif [data-pane="ledgers"] select { max-width: 100%; min-width: 0; }
 .sif [data-pane="monthly"] .sif-controls label { max-width: 100%; min-width: 0; }
@@ -246,7 +257,7 @@
   <header class="sif-head" id="top">
     <div class="sif-eyebrow">Specialised Investment Funds · daily official NAVs</div>
     <h1>SIF Competitor Monitor</h1>
-    <nav class="sif-viewlink" aria-label="Views"><a href="#summary" data-view="summary">Family summary →</a><a href="#monthly" data-view="monthly">Monthly portfolios →</a><a href="#ledgers" data-view="ledgers">IPO and merger-arb ledgers →</a><a href="#attribution" data-view="attribution">Where the return came from →</a></nav>
+    <nav class="sif-viewlink" aria-label="Views"><a href="#summary" data-view="summary">Family summary →</a><a href="#monthly" data-view="monthly">Monthly portfolios →</a><a href="#ledgers" data-view="ledgers">IPO and merger-arb ledgers →</a><a href="#attribution" data-view="attribution">Where the return came from →</a><a href="#strategies" data-view="strategies">Strategy map: what each fund runs →</a></nav>
   </header>
 
   <section class="sif-panel" id="famsum" data-pane="summary" aria-labelledby="famsum-h">
@@ -295,6 +306,26 @@
       <input type="search" id="l-q" placeholder="Filter rows (company, fund, status…)" aria-label="Filter rows"></div>
     <p class="note" data-draw="lNote" data-source="ipo_master ipo_summary merger merger_pos ipo_workbook">—</p>
     <div class="sif-tablewrap" data-draw="lTable" data-source="ipo_master ipo_summary merger merger_pos ipo_workbook"></div>
+  </section>
+
+  <section class="sif-panel" id="strategies" data-pane="strategies" aria-labelledby="strat-h">
+    <header><h2 id="strat-h">Strategy map: what each fund runs, read line by line from its month-end book</h2><a class="sif-viewlink" href="#" data-view="dashboard" style="text-decoration:none">← Back to dashboard</a></header>
+    <p class="note" data-draw="sNote" data-source="strat_book strat_sleeves">—</p>
+    <div class="sif-controls"><span class="sif-seg" id="s-fam" role="group" aria-label="Family" data-draw="sFam" data-source="strat_book"></span>
+      <label for="s-mon">Book <select class="dash-select" id="s-mon" aria-label="Month-end" data-draw="sMon" data-source="strat_book"></select></label>
+      <span class="sif-seg" id="s-val" role="group" aria-label="Show"><button type="button" data-sval="gross" class="on" aria-pressed="true">Size (gross, % of NAV)</button><button type="button" data-sval="delta">Market exposure (delta, % of NAV)</button></span></div>
+    <h2>Every strategy in the family, by sleeve (% of NAV). Click a row to open the fund</h2>
+    <div class="sif-tablewrap" data-draw="sMap" data-source="strat_book strat_sleeves"></div>
+    <h2 id="s-fund-h">One fund</h2>
+    <div class="sif-controls"><label for="s-fund">Fund <select class="dash-select" id="s-fund" aria-label="Fund" data-draw="sFundSel" data-source="strat_book"></select></label></div>
+    <div data-draw="sFund" data-source="strat_book strat_notes"></div>
+    <h2>Sleeves month by month, this fund (gross % of NAV; hover for delta)</h2>
+    <div class="sif-tablewrap" data-draw="sHist" data-source="strat_book strat_sleeves"></div>
+    <h2>Line by line: each underlying, split into the components it belongs to</h2>
+    <div class="sif-controls"><label for="s-sl">Sleeve <select class="dash-select" id="s-sl" aria-label="Sleeve" data-draw="sSlSel" data-source="strat_lines"></select></label>
+      <input type="search" id="s-q" placeholder="Filter (stock, sector, option, method…)" aria-label="Filter lines"></div>
+    <div class="sif-tablewrap" data-draw="sLines" data-source="strat_lines"></div>
+    <details><summary>How the structures are read</summary><div class="note" data-draw="sMethod" data-source="strat_book">—</div></details>
   </section>
 
   <section class="sif-panel" id="attribution" data-pane="attribution" aria-labelledby="attr-h">

@@ -1947,15 +1947,190 @@
     on('#a-dkind', 'change', (e) => { AS.dkind = e.target.value; dash.draw('aDeals'); });
     let t = null; on('#a-tq', 'input', (e) => { clearTimeout(t); t = setTimeout(() => { AS.q = e.target.value.trim(); dash.draw('aTrades'); }, 200); });
   }
+  // ---------- Strategy map (view #strategies): structures decoded from each month-end book (monitor/structures.py) ----------
+  const SS = { fam: 'Hybrid long-short', mon: '', fund: '', val: 'gross', sl: 'all', q: '', sort: null };
+  const S_GROUPS = [
+    ['Hedged, market-neutral', ['Arbitrage', 'Merger arbitrage', 'Relative-value pair', 'Commodity arbitrage']],
+    ['Options on the long', ['Covered call', 'Collar', 'Protected long']],
+    ['Long-short book', ['Long-short: long leg (futures)', 'Long-short: short leg (futures)']],
+    ['Directional and other', ['Cash long (no derivative)', 'Directional long via futures', 'Futures hedge on held stock', 'Option selling on stocks', 'Option buying on stocks', 'Index overlay', 'Commodity exposure', 'Other']]];
+  const S_ALL = S_GROUPS.flatMap((g) => g[1]);
+  const S_SHORT = { 'Long-short: long leg (futures)': 'L/S long leg', 'Long-short: short leg (futures)': 'L/S short leg', 'Cash long (no derivative)': 'Cash long, no derivative',
+    'Directional long via futures': 'Long via futures', 'Futures hedge on held stock': 'Futures hedge on held stock', 'Option selling on stocks': 'Option selling', 'Option buying on stocks': 'Option buying' };
+  const sName = (sl) => S_SHORT[sl] || sl;
+  const S_FAMS = ['Hybrid long-short', 'Equity long-short', 'Ex-top 100 long-short', 'Active asset allocator', 'Sector rotation'];
+  function sData() {
+    const b = rows('strat_book'), s = rows('strat_sleeves'), l = rows('strat_lines'), n = rows('strat_notes'); if (!b || !s || !l) return null;
+    if (cache.has(b)) return cache.get(b);
+    const B = b.map((r) => { const o = { ...r }; for (const k of ['nav_cr', 'n_long', 'long_gross', 'n_short', 'short_gross', 'ls_dollar_net', 'ls_beta_net', 'sector_matched_share', 'sector_net_abs', 'n_both', 'stock_net_delta', 'index_delta', 'total_net_delta', 'commodity_delta', 'n_deriv_lines', 'arb_gross']) o[k] = num(r[k]); o.fb = r.futures_book === 'True'; o.mon = (r.asof || '').slice(0, 7); return o; });
+    const S = s.map((r) => ({ ...r, gross: num(r.gross), delta: num(r.delta), n: num(r.n), mon: (r.asof || '').slice(0, 7) }));
+    const key = (f, a) => f + '|' + a;
+    const bySl = d3.group(S, (r) => key(r.fund, r.asof));
+    const byLn = d3.group(l, (r) => key(r.fund, r.asof));
+    const out = { B, S, bySl, byLn, notes: n || [], key }; cache.set(b, out); return out;
+  }
+  const sBooks = (D) => {   // one book per strategy in the family: the chosen month-end, or each one's latest
+    const F = D.B.filter((r) => r.category === SS.fam);
+    const by = d3.group(F, (r) => r.fund);
+    return [...by.values()].map((v) => (SS.mon ? v.find((r) => r.mon === SS.mon) : v.slice().sort((a, b) => (a.asof < b.asof ? 1 : -1))[0])).filter(Boolean)
+      .sort((a, b) => (b.nav_cr || 0) - (a.nav_cr || 0));
+  };
+  const sLabel = (r) => r.brand + (r.source === 'official' ? '' : ' (Groww copy)');
+  const sShade = (v, max, isDelta) => {
+    if (!Number.isFinite(v) || Math.abs(v) < 0.05) return '';
+    const a = Math.min(1, Math.abs(v) / (max || 1)) * 0.55 + 0.06;
+    const c = isDelta ? (v >= 0 ? '37,125,224' : '236,70,71') : '47,111,214';
+    return 'background:rgba(' + c + ',' + a.toFixed(3) + ')';
+  };
+  dash.draw('sNote', (el) => {
+    const D = sData(); if (!D) { failNote(el, dash.data('strat_book').status); return; }
+    const last = d3.max(D.B, (r) => r.asof);
+    el.textContent = 'Each month-end book is decoded underlying by underlying: shares, the same stock\u2019s futures and its options (type, strike and expiry matched to the NSE bhavcopy where the file allows), and index lines. ' +
+      'Each underlying is then split into the sleeves it belongs to, so one stock can sit in two (for example a collar on the shares and a short future in a long-short book). Gross = notional the sleeve controls; delta = share-equivalent market exposure. ' +
+      D.B.length + ' books, latest ' + fmtDate(parseDate(last)) + '. Groww copies give values only (no quantities): their option sizes are estimates and are marked as such line by line.';
+  });
+  dash.draw('sFam', (el) => {
+    const D = sData(); if (!D) return;
+    const have = new Set(D.B.map((r) => r.category));
+    el.replaceChildren(...S_FAMS.filter((f) => have.has(f)).map((f) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.sfam = f; b.textContent = f.replace(' long-short', ''); b.className = f === SS.fam ? 'on' : ''; b.setAttribute('aria-pressed', f === SS.fam ? 'true' : 'false'); return b; }));
+  });
+  dash.draw('sMon', (el) => {
+    const D = sData(); if (!D) return;
+    const mons = [...new Set(D.B.filter((r) => r.category === SS.fam).map((r) => r.mon))].sort().reverse();
+    if (SS.mon && !mons.includes(SS.mon)) SS.mon = '';
+    el.replaceChildren(); const o0 = document.createElement('option'); o0.value = ''; o0.textContent = 'Latest book of each fund'; el.append(o0);
+    for (const m of mons) { const o = document.createElement('option'); o.value = m; o.textContent = fmtMon(parseDate(m + '-01')) + ' month-end'; if (m === SS.mon) o.selected = true; el.append(o); }
+    el.onchange = () => { SS.mon = el.value; for (const n of ['sMap', 'sFundSel', 'sFund', 'sHist', 'sSlSel', 'sLines']) dash.draw(n); };
+  });
+  dash.draw('sMap', (el) => {
+    const D = sData(); if (!D) { failNote(el, dash.data('strat_book').status); return; }
+    const R = sBooks(D); if (!R.length) { failNote(el, 'empty'); return; }
+    const val = SS.val, isD = val === 'delta';
+    const cell = (r, sl) => { const x = (D.bySl.get(D.key(r.fund, r.asof)) || []).find((q) => q.sleeve === sl); return x ? x[val] : NaN; };
+    const used = S_ALL.filter((sl) => R.some((r) => Math.abs(cell(r, sl) || 0) >= 0.05));
+    const max = d3.max(R, (r) => d3.max(used, (sl) => Math.abs(cell(r, sl) || 0))) || 1;
+    const tbl = document.createElement('table'); tbl.className = 's-map';
+    const th = tbl.createTHead(), g = th.insertRow(); g.className = 's-grp';
+    const c0 = document.createElement('th'); c0.colSpan = 5; g.append(c0);
+    for (const [name, list] of S_GROUPS) { const k = list.filter((x) => used.includes(x)).length; if (!k) continue; const t = document.createElement('th'); t.colSpan = k; t.textContent = name; g.append(t); }
+    const t2 = document.createElement('th'); t2.colSpan = 3; t2.textContent = 'Delta by source'; g.append(t2);
+    const h = th.insertRow();
+    for (const [t, l] of [['Fund', 1], ['Book', 1], ['AUM \u20b9 cr', 0], ['Net delta', 0], ['Long-short book', 1], ...used.map((u) => [sName(u), 0]), ['Stocks', 0], ['Index', 0], ['Commodity', 0]]) { const c = document.createElement('th'); c.textContent = t; if (l) c.className = 'l'; h.append(c); }
+    const tb = tbl.createTBody();
+    for (const r of R) {
+      const tr = tb.insertRow(); tr.dataset.sfund = r.fund; if (r.fund === SS.fund) tr.className = 'sel';
+      const add = (txt, cls, st, title) => { const td = tr.insertCell(); td.textContent = txt; td.className = cls; if (st) td.style.cssText = st; if (title) td.title = title; return td; };
+      add(sLabel(r), 'l'); add(fmtMon(parseDate(r.asof)), 'l'); add(fx(r.nav_cr, f0), 'n'); add(Number.isFinite(r.total_net_delta) ? sg1(r.total_net_delta) : '', 'n', sShade(r.total_net_delta, 60, true), 'shares + futures + options + index, % of NAV');
+      add(r.ls_verdict + (r.fb ? ' (' + r.n_long + ' long, ' + r.n_short + ' short)' : r.n_short ? ' (' + r.n_short + ')' : ''), 'w', '', r.data_note || '');
+      for (const sl of used) { const v = cell(r, sl); add(Number.isFinite(v) && Math.abs(v) >= 0.05 ? (isD ? sg1(v) : f1(v)) : '', 'n', sShade(v, max, isD), sl); }
+      for (const [k, d] of [['stock_net_delta', 1], ['index_delta', 1], ['commodity_delta', 1]]) add(Number.isFinite(r[k]) && Math.abs(r[k]) >= 0.05 ? sg1(r[k]) : '', 'n', sShade(r[k], 60, d));
+      if (r.data_note) tr.cells[4].textContent += ' \u26a0';
+    }
+    tbl.onclick = (ev) => { const tr = ev.target.closest('tr[data-sfund]'); if (!tr) return; SS.fund = tr.dataset.sfund; SS.sl = 'all';
+      for (const n of ['sMap', 'sFundSel', 'sFund', 'sHist', 'sSlSel', 'sLines']) dash.draw(n); const h2 = root && root.querySelector('#s-fund-h'); if (h2) h2.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    const note = document.createElement('p'); note.className = 'note';
+    note.textContent = R.length + ' strategies. ' + (isD ? 'Delta: share-equivalent exposure, + long, \u2212 short.' : 'Gross: notional each sleeve controls; a hedged pair counts both legs.') + ' \u26a0 = data gap in that month\u2019s source (hover the verdict).';
+    el.replaceChildren(tbl, note);
+  });
+  const sCur = (D) => { const R = sBooks(D); let r = R.find((x) => x.fund === SS.fund); if (!r) { r = R[0]; SS.fund = r ? r.fund : ''; } return r; };
+  dash.draw('sFundSel', (el) => {
+    const D = sData(); if (!D) return; const R = sBooks(D); const cur = sCur(D); el.replaceChildren();
+    for (const r of R) { const o = document.createElement('option'); o.value = r.fund; o.textContent = sLabel(r) + ' \u00b7 ' + fmtMon(parseDate(r.asof)) + ' \u00b7 \u20b9' + fx(r.nav_cr, f0) + ' cr'; if (cur && r.fund === cur.fund) o.selected = true; el.append(o); }
+    el.onchange = () => { SS.fund = el.value; SS.sl = 'all'; for (const n of ['sMap', 'sFund', 'sHist', 'sSlSel', 'sLines']) dash.draw(n); };
+  });
+  dash.draw('sFund', (el) => {
+    const D = sData(); if (!D) { failNote(el, dash.data('strat_book').status); return; } const r = sCur(D); if (!r) { failNote(el, 'empty'); return; }
+    const p = document.createElement('p'); p.className = 'note';
+    p.innerHTML = '<b>' + esc(r.brand + ' ' + r.category) + '</b>, book of ' + esc(fmtDate(parseDate(r.asof))) + ' (' + (r.source === 'official' ? 'AMC file' : 'Groww copy of the disclosure') + '), AUM \u20b9' + fx(r.nav_cr, f0) + ' cr. <b>Structure:</b> ' + esc(r.structure || '\u2013') + '.' + (r.data_note ? ' <b>Data gap:</b> ' + esc(r.data_note) + '.' : '');
+    const T = document.createElement('div'); T.className = 'sif-tiles';
+    const tile = (lab, v, sub) => { const d = document.createElement('div'); d.className = 'tile'; d.innerHTML = '<span>' + esc(lab) + '</span><b>' + esc(v) + '</b>' + (sub ? '<span>' + esc(sub) + '</span>' : ''); T.append(d); };
+    tile('Single-stock futures book', r.fb ? 'Yes' : 'No', r.ls_verdict);
+    tile('Long leg (futures)', r.n_long ? f1(r.long_gross) + '%' : '\u2013', r.n_long ? r.n_long + ' stocks' : '');
+    tile('Short leg (futures)', r.n_short ? f1(r.short_gross) + '%' : '\u2013', r.n_short ? r.n_short + ' stocks' : '');
+    if (r.n_long && r.n_short) {
+      tile('Long minus short', sg1(r.ls_dollar_net) + '%', 'beta-adjusted ' + sg1(r.ls_beta_net) + '%');
+      tile('Matched within sector', Number.isFinite(r.sector_matched_share) ? f0(r.sector_matched_share * 100) + '%' : '\u2013', 'of the smaller leg; \u03a3|sector net| ' + f1(r.sector_net_abs) + '%');
+    }
+    tile('Net delta: stocks', sg1(r.stock_net_delta) + '%', 'index ' + sg1(r.index_delta) + '%');
+    tile('Net delta: total', sg1(r.total_net_delta) + '%', Math.abs(r.commodity_delta) >= 0.05 ? 'commodity ' + sg1(r.commodity_delta) + '%' : 'shares + futures + options');
+    const N = D.notes.filter((n) => n.fund === r.fund && n.asof === r.asof);
+    const ul = document.createElement('p'); ul.className = 'note';
+    ul.textContent = N.length ? 'Lines read differently from their label: ' + N.map((n) => n.note).join(' | ') : '';
+    el.replaceChildren(p, T, ul);
+  });
+  dash.draw('sHist', (el) => {
+    const D = sData(); if (!D) { failNote(el, dash.data('strat_book').status); return; } const r = sCur(D); if (!r) { failNote(el, 'empty'); return; }
+    const books = D.B.filter((b) => b.fund === r.fund).sort((a, b) => (a.asof < b.asof ? -1 : 1));
+    const get = (b, sl) => (D.bySl.get(D.key(b.fund, b.asof)) || []).find((q) => q.sleeve === sl);
+    const used = S_ALL.filter((sl) => books.some((b) => { const x = get(b, sl); return x && (Math.abs(x.gross) >= 0.05 || Math.abs(x.delta) >= 0.05); }));
+    const max = d3.max(books, (b) => d3.max(used, (sl) => Math.abs((get(b, sl) || {}).gross || 0))) || 1;
+    const tbl = document.createElement('table'), h = tbl.createTHead().insertRow(), tb = tbl.createTBody();
+    const c0 = document.createElement('th'); c0.className = 'l'; c0.textContent = 'Sleeve'; h.append(c0);
+    for (const b of books) { const c = document.createElement('th'); c.textContent = fmtMon(parseDate(b.asof)) + (b.source === 'official' ? '' : '*'); h.append(c); }
+    for (const sl of used) { const tr = tb.insertRow(); const a = tr.insertCell(); a.className = 'l'; a.textContent = sName(sl);
+      for (const b of books) { const x = get(b, sl), td = tr.insertCell(); td.className = 'n'; if (x && Math.abs(x.gross) >= 0.05) { td.textContent = f1(x.gross); td.style.cssText = sShade(x.gross, max); td.title = sl + ': gross ' + f2(x.gross) + '%, delta ' + sg1(x.delta) + '%, ' + x.n + ' underlying(s)'; } else if (x && Math.abs(x.delta) >= 0.05) { td.textContent = '\u0394' + sg1(x.delta); td.title = sl + ': delta ' + sg1(x.delta) + '% (size not disclosed)'; } } }
+    for (const [lab, k] of [['Net delta: stocks', 'stock_net_delta'], ['Net delta: index', 'index_delta'], ['Net delta: total', 'total_net_delta']]) { const tr = tb.insertRow(); const a = tr.insertCell(); a.className = 'l'; a.innerHTML = '<b>' + lab + '</b>';
+      for (const b of books) { const td = tr.insertCell(); td.className = 'n'; td.textContent = Number.isFinite(b[k]) ? sg1(b[k]) : ''; td.style.cssText = sShade(b[k], 60, true); } }
+    const note = document.createElement('p'); note.className = 'note'; note.textContent = '* Groww copy of the disclosure (values only; option sizes estimated). Other months: AMC file. Hover a cell for its delta and count.';
+    el.replaceChildren(tbl, note);
+  });
+  const sLinesOf = (D) => { const r = sCur(D); if (!r) return []; return (D.byLn.get(D.key(r.fund, r.asof)) || []).map((x) => {
+    const comps = String(x.components || '').split(' ;; ').filter(Boolean).map((c) => { const [sl, g, d, w] = c.split('|'); return { sl, g: num(g), d: num(d), w }; });
+    return { ...x, comps, shares: num(x.shares_pct), fut: num(x.fut_pct), od: num(x.opt_delta_pct), net: num(x.net_delta_pct), beta: num(x.beta), size: d3.sum(comps, (c) => c.g) }; }); };
+  dash.draw('sSlSel', (el) => {
+    const D = sData(); if (!D) return; const L = sLinesOf(D);
+    const have = S_ALL.filter((sl) => L.some((x) => x.comps.some((c) => c.sl === sl)));
+    if (SS.sl !== 'all' && !have.includes(SS.sl)) SS.sl = 'all';
+    el.replaceChildren(); const o0 = document.createElement('option'); o0.value = 'all'; o0.textContent = 'All sleeves (' + L.length + ' underlyings)'; el.append(o0);
+    for (const sl of have) { const o = document.createElement('option'); o.value = sl; o.textContent = sName(sl) + ' (' + L.filter((x) => x.comps.some((c) => c.sl === sl)).length + ')'; if (sl === SS.sl) o.selected = true; el.append(o); }
+    el.onchange = () => { SS.sl = el.value; dash.draw('sLines'); };
+  });
+  dash.draw('sLines', (el) => {
+    const D = sData(); if (!D) { failNote(el, dash.data('strat_lines').status); return; }
+    let L = sLinesOf(D);
+    if (SS.sl !== 'all') L = L.filter((x) => x.comps.some((c) => c.sl === SS.sl));
+    if (SS.q) { const q = SS.q.toLowerCase(); L = L.filter((x) => [x.underlying, x.sector, x.options, x.how, x.label, ...x.comps.map((c) => c.sl + ' ' + c.w)].some((v) => String(v || '').toLowerCase().includes(q))); }
+    const C = [['underlying', 'Underlying', 0], ['sector', 'Sector', 0], ['comps', 'Components: sleeve, gross % / delta %', 0], ['shares', 'Shares %', 1], ['fut', 'Futures %', 1], ['od', 'Option delta %', 1], ['net', 'Net delta %', 1], ['beta', 'Beta', 1], ['options', 'Options on the name', 0], ['how', 'How identified', 0]];
+    const sk = SS.sort || { k: 'size', d: -1 };
+    L.sort((a, b) => { const x = a[sk.k], y = b[sk.k]; const nx = Number.isFinite(x), ny = Number.isFinite(y); if (nx && ny) return (x - y) * sk.d; if (nx !== ny) return nx ? -1 : 1; return String(x || '').localeCompare(String(y || '')) * sk.d; });
+    const tbl = document.createElement('table'), h = tbl.createTHead().insertRow(), tb = tbl.createTBody();
+    for (const [k, l, n] of C) { const th = document.createElement('th'); th.textContent = l + (sk.k === k ? (sk.d > 0 ? ' \u25b2' : ' \u25bc') : ''); if (!n) th.className = 'l'; th.onclick = () => { SS.sort = { k: k === 'comps' ? 'size' : k, d: sk.k === k ? -sk.d : (n ? -1 : 1) }; dash.draw('sLines'); }; h.append(th); }
+    const pc = (v) => (Number.isFinite(v) && Math.abs(v) >= 0.005 ? f2(v) : '');
+    for (const x of L) { const tr = tb.insertRow();
+      const a = tr.insertCell(); a.className = 'l'; a.textContent = x.underlying + (x.is_index === 'True' ? ' (index)' : '');
+      const b = tr.insertCell(); b.className = 'l'; b.textContent = x.sector || '';
+      const c = tr.insertCell(); c.className = 'w'; c.innerHTML = x.comps.map((q) => '<span class="s-chip" title="' + esc(q.w) + '">' + esc(sName(q.sl)) + '<i>' + (Math.abs(q.g) >= 0.005 ? f2(q.g) : '\u2013') + ' / ' + sg1(q.d) + '</i></span>').join('');
+      for (const k of ['shares', 'fut', 'od', 'net']) { const td = tr.insertCell(); td.className = 'n'; td.textContent = pc(x[k]); }
+      const be = tr.insertCell(); be.className = 'n'; be.textContent = Number.isFinite(x.beta) ? f2(x.beta) : '';
+      const o = tr.insertCell(); o.className = 'w'; o.textContent = x.options || '';
+      const w = tr.insertCell(); w.className = 'w'; w.textContent = x.how || ''; }
+    const cnt = document.createElement('p'); cnt.className = 'note'; cnt.textContent = L.length + ' underlyings' + (SS.q ? ' match "' + SS.q + '"' : '') + '. Moneyness in "Options" is strike against the same-expiry future (+ above, \u2212 below); "x0.50 of shares" = option quantity / shares held. Hover a component for what it is.';
+    el.replaceChildren(cnt, tbl);
+  });
+  dash.draw('sMethod', (el) => {
+    el.innerHTML = [
+      '<b>Identification.</b> Options: unit price (value / quantity) matched to the NSE F&amp;O bhavcopy close or settlement of that month-end, which gives type, strike and expiry; where the file rounds values, a wider match is accepted only if it is unique. Groww copies have no quantities: a strike written in the line name is checked against the NSE chain and the quantity is value / NSE close. Written options with no type and no quantity on a held stock are read as at-the-money front-month calls, sized from the premium (basis: Apex\u2019s untyped options matched NSE call prices). Delta: Black-76 at the implied volatility, on the same-expiry future.',
+      '<b>Label checks.</b> Lines named after the exchange (\u201cNational Stock Exchange of India Ltd.\u201d) that price exactly as a Nifty or Bank Nifty contract are read as index options (Eminence, Magnum, Altiva). A written option whose implied notional would exceed SEBI\u2019s 25% cap on unhedged shorts is read as a future (Groww\u2019s 30 Sep 2026 \u201cPUT NIFTY 27-Oct-2026 24000\u201d lines). Files whose option values are the underlying notional rather than the premium (median value / shares held \u2265 0.5) are read as notional. Gold, silver and other commodity lines are kept out of equity.',
+      '<b>Sleeves.</b> Arbitrage: shares fully hedged by the same stock\u2019s future (quantity within 2%). Long-short book: the fund holds at least 10 futures-only longs and 10 futures-only shorts; then all single-stock futures belong to the book, even on stocks also held in cash. Without such a book, short futures on a held stock are a hedge on it and only the excess is a short leg. Covered call / collar / protected long: the part of the long that the written calls or bought puts cover; calls or puts beyond the long are option selling or buying. Merger arbitrage: target long against acquirer short from the sourced deal list; a same-industry long against a similar-size short future with no sourced deal is a relative-value pair.',
+      '<b>Limits.</b> Month-end snapshots only. Groww option sizes are estimates. Betas are 6-month daily betas to the Nifty 50 from the monitor\u2019s price files.'].map((t) => '<p>' + t + '</p>').join('');
+  });
+  const sq = root && root.querySelector('#s-q'); if (sq) { let t = null; sq.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { SS.q = sq.value.trim(); dash.draw('sLines'); }, 200); }); }
+  root && root.addEventListener('click', (ev) => {
+    const fb = ev.target.closest('button[data-sfam]');
+    if (fb) { SS.fam = fb.dataset.sfam; SS.fund = ''; SS.sl = 'all'; for (const n of ['sFam', 'sMon', 'sMap', 'sFundSel', 'sFund', 'sHist', 'sSlSel', 'sLines']) dash.draw(n); return; }
+    const vb = ev.target.closest('button[data-sval]');
+    if (vb) { SS.val = vb.dataset.sval; for (const x of root.querySelectorAll('#s-val button')) { x.classList.toggle('on', x === vb); x.setAttribute('aria-pressed', x === vb ? 'true' : 'false'); } dash.draw('sMap'); }
+  });
   // view switch: #summary shows the family summary; anything else shows the dashboard (redrawn so charts size to the page)
   function setView() {
     if (!root) return;
-    const v = location.hash === '#summary' ? 'summary' : location.hash === '#monthly' ? 'monthly' : location.hash === '#ledgers' ? 'ledgers' : location.hash === '#attribution' ? 'attribution' : '';
+    const v = location.hash === '#summary' ? 'summary' : location.hash === '#monthly' ? 'monthly' : location.hash === '#ledgers' ? 'ledgers' : location.hash === '#attribution' ? 'attribution' : location.hash === '#strategies' ? 'strategies' : '';
     const was = root.dataset.view || '';
     if (v) root.dataset.view = v; else delete root.dataset.view;
     if (was === v) return;
     if (!v) { const names = new Set([...root.querySelectorAll('[data-draw]')].map((e) => e.dataset.draw)); for (const n of names) dash.draw(n); }
     if (v === 'attribution') for (const n of ['aTime', 'aHeat', 'aDrill', 'aMonthly']) dash.draw(n);
+    if (v === 'strategies') for (const n of ['sNote', 'sFam', 'sMon', 'sMap', 'sFundSel', 'sFund', 'sHist', 'sSlSel', 'sLines', 'sMethod']) dash.draw(n);
     if (v === 'monthly') for (const n of ['mAum', 'mPeers', 'mFundSel', 'mFundNote', 'mCash', 'mCap', 'mFno', 'mNet', 'mStrat']) dash.draw(n);
     window.scrollTo(0, 0);
   }
