@@ -33,6 +33,7 @@ import nse
 ROOT = Path(__file__).resolve().parents[1]
 DASH = ROOT / "data" / "monitor" / "dash"
 SECTORS = ROOT / "data" / "monitor" / "ref" / "nse_nifty500_list.csv"   # NSE's Nifty 500 list: Industry per symbol
+SECTORS_WIDE = ROOT / "data" / "monitor" / "ref" / "nse_industry_list.csv"   # Nifty 500 + Total Market + Microcap 250 lists (niftyindices.com)
 BENCH = ROOT / "data" / "monitor" / "raw" / "bench.csv"
 PX = ROOT / "data" / "monitor" / "raw" / "stock_px.csv"
 DEALS = ROOT / "data" / "monitor" / "ref" / "merger_arb_opportunities.csv"   # sourced merger list (swap ratios)
@@ -515,7 +516,8 @@ def components(r, g, oexp, fbook, fq, eqq):
     short_f = -min(Fu, 0.0); long_f = max(Fu, 0.0)
     # 1. cash-futures arbitrage: shares fully hedged (inside a futures book only when no options sit on the name)
     if full and (not opts or not fbook):
-        out.append(("Arbitrage", S, S + Fu, "shares hedged by futures" + ("; options on top" if opts else "")))
+        resid = S * (eqq + fq) / eqq if (eqq and fq) else S + Fu   # quantities first: some files value futures at MTM
+        out.append(("Arbitrage", S, resid, "shares hedged by futures" + ("; options on top" if opts else "")))
         base, long_f, short_f = 0.0, 0.0, 0.0
     # 2. futures: to the long-short book if the fund runs one, else a hedge on (or addition to) the held stock
     elif fbook:
@@ -524,7 +526,8 @@ def components(r, g, oexp, fbook, fq, eqq):
         base, long_f = S, 0.0
     else:
         hedge = min(S, short_f) if S > 0 else 0.0
-        if hedge: out.append(("Futures hedge on held stock", hedge, -hedge, "short futures against shares"))
+        # the hedged shares and their short futures together: gross = hedged notional, delta nil
+        if hedge: out.append(("Futures hedge on held stock", hedge, 0.0, "shares hedged by short futures (partial hedge)"))
         if short_f - hedge > 1e-9:
             out.append(("Long-short: short leg (futures)", short_f - hedge, -(short_f - hedge), "short futures beyond shares"))
         base = S - hedge
@@ -715,9 +718,10 @@ def betas():
 def main(portfolios: list[tuple]):
     """portfolios: (p, brand, category) for every parsed portfolio."""
     sector = {}
-    if SECTORS.exists():
-        s = pd.read_csv(SECTORS)
-        sector = dict(zip(s.Symbol, s.Industry))
+    for f in (SECTORS_WIDE, SECTORS):   # the Nifty 500 list wins where both have a symbol
+        if f.exists():
+            s = pd.read_csv(f)
+            sector.update(dict(zip(s.Symbol, s.Industry)))
     bt = betas()
     allrows, allcomps, sleeves, books, notes = [], [], [], [], []
     for p, brand, category in portfolios:
@@ -772,3 +776,4 @@ def main(portfolios: list[tuple]):
     for old in ("structures.csv", "components.csv", "sleeves.csv", "lsbook.csv", "structure_notes.csv"):
         (DASH / old).unlink(missing_ok=True)
     print(f"structures: {len(books)} portfolios, {len(allrows)} positions, {len(notes)} relabelled lines")
+    return pd.DataFrame(allrows), pd.DataFrame(allcomps), pd.DataFrame(books)

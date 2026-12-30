@@ -471,6 +471,9 @@ def parse_icici(rows: list[tuple], path: Path, fund: str) -> dict:
                 source="official", file=path.name)
 
 
+KOTAK_OPT = re.compile(r"\s*-\s*\d*\s*O?PT\s+([CP])\b.*$|\s+-\s+[A-Za-z]+\s+\d{4}\s+-\s+Options?\s*$", re.I)
+# Kotak option lines in the main table: 'HDFC Bank Ltd.-6OPT C', 'Bajaj Auto Ltd.-PT C 10' (Nov 2026), or
+# 'HDFC Bank Ltd. - August 2026 - Option' (Jul 2026, no call/put: the type comes from the notes)
 KOTAK_SEC = [  # heading text -> section, for Kotak Mahindra's layout (Infinity)
     (r"^futures", "fut"), (r"^equity", "equity"), (r"mutual fund", "mf"),
     (r"investment trust|^reit|^invit", "reit"), (r"treasury bill", "tbill"),
@@ -521,7 +524,18 @@ def parse_kotak(rows: list[tuple], path: Path, fund: str) -> dict:
             if re.search(rx, text, re.I):
                 section = sec
                 break
-    asof, osec = None, None
+    # From Nov 2026 the main table also lists the options, inside its Futures block, under truncated contract codes
+    # ('HDFC Bank Ltd.-6OPT C', 'Bajaj Auto Ltd.-PT C 10', 'CNX NIFTY-PT P 26'): quantity in shares, value = premium.
+    main_opt = {}
+    for l in lines:
+        m = KOTAK_OPT.search(l["name"])
+        if m:
+            under = KOTAK_OPT.sub("", l["name"]).strip()
+            cp_ = (m.group(1) or "").upper()   # '' when the line does not say call or put
+            main_opt.setdefault((ukey(under), cp_), []).append(l)
+            l.update(section="opt", name=f"{under} {'Call' if cp_ == 'C' else 'Put' if cp_ == 'P' else ''} Option".replace("  ", " "),
+                     _under=under)
+    asof, osec, legs = None, None, []
     for r in rows[end:]:
         r = tuple(r) + (None,) * 10
         texts = [str(x) for x in r if x is not None and str(x).strip()]
@@ -535,11 +549,51 @@ def parse_kotak(rows: list[tuple], path: Path, fund: str) -> dict:
         if re.search(r"positions through futures|portfolio turnover", t, re.I):
             osec = None
             continue
+        # two layouts: hedging table (underlying, contracts, price bought, current) has the type in the underlying
+        # text or column 3; other-than-hedging table has Call/Put in column 3, contracts in 4, current price in 6
         typ = str(r[3] or "").strip().lower()
         if osec and typ in ("call", "put"):
             under = re.split(r"\s+-\s+", str(r[2]).strip())[0]
-            lines.append(dict(name=f"{under} {typ.title()} Option", isin="", ind="", qty=num(r[4]), mv_lakh=None,
-                              pct=1e-4 * (-1 if osec == "written" else 1), section="opt"))
+            mon = re.search(r"-\s*([A-Za-z]+ \d{4})\s*-", str(r[2]))
+            nums_ = [num(x) for x in r[4:8] if num(x) is not None]
+            legs.append(dict(under=under, cp="C" if typ == "call" else "P", side=osec, n=num(r[4]) or 0,
+                             px=nums_[-1] if len(nums_) >= 3 else None, month=mon.group(1) if mon else ""))
+    used = set()
+    for (k, cp), mls in main_opt.items():
+        lg = [x for x in legs if ukey(x["under"]) == k and (x["cp"] == cp or not cp)]
+        if not lg:
+            for l in mls:
+                l.pop("_under", None)
+            continue
+        used.update(id(x) for x in lg)
+        Q = sum(abs(l["qty"] or 0) for l in mls)
+        V = sum(abs(l["mv_lakh"] or 0) for l in mls)
+        N = sum(x["n"] for x in lg)
+        side = -1 if lg[0]["side"] == "written" else 1
+        if len({x["side"] for x in lg}) > 1:   # bought and written legs on one untyped line: cannot split by value
+            lg = [x for x in lg if x["side"] == lg[0]["side"]]
+        fit = N > 0 and all(x["px"] for x in lg) and V > 0 and \
+            abs(sum(Q * x["n"] / N * x["px"] for x in lg) / 1e5 - V) <= 0.03 * V
+        if not fit:   # keep the main lines, signed by the note's side
+            for l in mls:
+                l.pop("_under", None)
+                l["qty"], l["mv_lakh"] = side * abs(l["qty"] or 0), side * abs(l["mv_lakh"] or 0)
+                l["pct"] = side * abs(l["pct"] or 0)
+            continue
+        under = mls[0]["_under"]
+        for l in mls:
+            lines.remove(l)
+        for x in lg:   # one line per note leg: shares pro rata to contracts, value at the leg's own current price
+            q = Q * x["n"] / N
+            mv = q * x["px"] / 1e5
+            lines.append(dict(name=f"{under} {'Call' if x['cp'] == 'C' else 'Put'} Option {x['month']}".strip(), isin=mls[0]["isin"],
+                              ind="", qty=side * q, mv_lakh=side * mv, pct=side * mv / net_assets * 100 if net_assets else 0.0,
+                              section="opt"))
+    for x in legs:   # options only in the notes (files before Nov 2026): negligible premium, contracts as quantity
+        if id(x) in used:
+            continue
+        lines.append(dict(name=f"{x['under']} {'Call' if x['cp'] == 'C' else 'Put'} Option", isin="", ind="", qty=x["n"],
+                          mv_lakh=None, pct=1e-4 * (-1 if x["side"] == "written" else 1), section="opt"))
     for l in lines:  # a line with a market value but a blank % cell: % from net assets
         if l["pct"] is None:
             l["pct"] = 100 * l["mv_lakh"] / net_assets if net_assets and l["mv_lakh"] is not None else 0.0

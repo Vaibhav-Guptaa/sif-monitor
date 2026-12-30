@@ -129,7 +129,7 @@
 .sif-viewlink a { font-weight: 600; color: var(--color-accent, #2563eb); text-decoration: none; border: 1px solid var(--color-border-line); border-radius: 999px; padding: 4px 12px; background: var(--color-panel); }
 .sif-viewlink a:hover { border-color: currentColor; }
 .sif > [data-pane] { display: none; }
-.sif[data-view="summary"] > [data-pane="summary"], .sif[data-view="monthly"] > [data-pane="monthly"], .sif[data-view="ledgers"] > [data-pane="ledgers"], .sif[data-view="attribution"] > [data-pane="attribution"], .sif[data-view="strategies"] > [data-pane="strategies"] { display: grid; }
+.sif[data-view="summary"] > [data-pane="summary"], .sif[data-view="monthly"] > [data-pane="monthly"], .sif[data-view="ledgers"] > [data-pane="ledgers"], .sif[data-view="attribution"] > [data-pane="attribution"], .sif[data-view="strategies"] > [data-pane="strategies"], .sif[data-view="insight"] > [data-pane="insight"] { display: grid; }
 .sif .s-chip { display: inline-block; font-size: 11px; padding: 1px 6px; margin: 1px 3px 1px 0; border-radius: 4px; border: 1px solid var(--color-border-line); white-space: nowrap; }
 .sif .s-chip i { font-style: normal; font-family: var(--sif-num); color: var(--color-fg-muted); margin-left: 4px; }
 .sif table.s-map td.n { min-width: 46px; }
@@ -144,6 +144,24 @@
 .sif .pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; }
 .sif[data-view] > :not(.sif-head):not([data-pane]) { display: none !important; }
 .sif [data-pane="monthly"] h2, .sif [data-pane="strategies"] h2 { font-size: 15px; margin: 6px 0 0; }
+.sif [data-pane="insight"] h2 { font-size: 15px; margin: 6px 0 0; }
+.sif [data-pane="insight"] td.w { white-space: normal; min-width: 180px; max-width: 360px; text-align: left; line-height: 1.4; }
+.sif [data-pane="insight"] .sif-tablewrap { max-height: 72vh; overflow: auto; }
+.sif [data-pane="insight"] thead th { position: sticky; top: 0; background: var(--color-panel); z-index: 1; }
+.sif [data-pane="insight"] td.c { cursor: pointer; white-space: normal; min-width: 150px; max-width: 240px; text-align: left; line-height: 1.35; font-size: 12px; }
+.sif [data-pane="insight"] td.c:hover, .sif [data-pane="insight"] tr[data-ifund]:hover { outline: 1px solid var(--color-border-line); }
+.sif [data-pane="insight"] tr.sel td { background: rgba(37,125,224,.08); }
+.i-card { display: grid; gap: 6px; }
+.i-card .i-head { font-size: 15px; font-weight: 600; }
+.i-card dl { display: grid; grid-template-columns: 150px 1fr; gap: 4px 14px; margin: 0; }
+.i-card dt { font-weight: 600; color: var(--color-text-secondary, #5b6474); }
+.i-card dd { margin: 0; line-height: 1.45; }
+.i-card dd.mot { font-style: italic; }
+.i-prof { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+.i-prof .i-box { border: 1px solid var(--color-border-line); border-radius: 8px; padding: 8px 10px; }
+.i-prof .i-box h3 { font-size: 13px; margin: 0 0 4px; }
+.i-prof table { width: 100%; font-size: 12px; }
+.i-bar { display: inline-block; height: 10px; border-radius: 2px; vertical-align: middle; }
 .sif [data-pane="strategies"] td.w { white-space: normal; min-width: 200px; max-width: 420px; text-align: left; line-height: 1.4; }
 .sif [data-pane="strategies"] th { cursor: pointer; }
 .sif [data-pane="strategies"] input[type=search] { font: inherit; padding: 6px 10px; border: 1px solid var(--color-border-line); border-radius: 8px; min-width: 240px; }
@@ -257,7 +275,7 @@
   <header class="sif-head" id="top">
     <div class="sif-eyebrow">Specialised Investment Funds · daily official NAVs</div>
     <h1>SIF Competitor Monitor</h1>
-    <nav class="sif-viewlink" aria-label="Views"><a href="#summary" data-view="summary">Family summary →</a><a href="#monthly" data-view="monthly">Monthly portfolios →</a><a href="#ledgers" data-view="ledgers">IPO and merger-arb ledgers →</a><a href="#attribution" data-view="attribution">Where the return came from →</a><a href="#strategies" data-view="strategies">Strategy map: what each fund runs →</a></nav>
+    <nav class="sif-viewlink" aria-label="Views"><a href="#summary" data-view="summary">Family summary →</a><a href="#monthly" data-view="monthly">Monthly portfolios →</a><a href="#ledgers" data-view="ledgers">IPO and merger-arb ledgers →</a><a href="#attribution" data-view="attribution">Where the return came from →</a><a href="#strategies" data-view="strategies">Strategy map: what each fund runs →</a><a href="#insight" data-view="insight">Strategy insight: motive and stocks →</a></nav>
   </header>
 
   <section class="sif-panel" id="famsum" data-pane="summary" aria-labelledby="famsum-h">
@@ -326,6 +344,28 @@
       <input type="search" id="s-q" placeholder="Filter (stock, sector, option, method…)" aria-label="Filter lines"></div>
     <div class="sif-tablewrap" data-draw="sLines" data-source="strat_lines"></div>
     <details><summary>How the structures are read</summary><div class="note" data-draw="sMethod" data-source="strat_book">—</div></details>
+  </section>
+
+  <section class="sif-panel" id="insight" data-pane="insight" aria-labelledby="ins-h">
+    <header><h2 id="ins-h">Strategy insight: what each fund is built to earn, and with what kind of stocks</h2><a class="sif-viewlink" href="#" data-view="dashboard" style="text-decoration:none">← Back to dashboard</a></header>
+    <p class="note" data-draw="iNote" data-source="insight_book insight_cover">—</p>
+    <h2>1. Who runs what: every fund house and the families it has launched (latest book)</h2>
+    <p class="note">Each house is read family by family: many have launched only one or two. Click a cell to open that strategy below.</p>
+    <div class="sif-tablewrap" data-draw="iCover" data-source="insight_cover insight_book"></div>
+    <h2 id="i-cmp-h">2. Side by side within a family: return engines, exposure and stock style</h2>
+    <div class="sif-controls"><span class="sif-seg" id="i-fam" role="group" aria-label="Family" data-draw="iFam" data-source="insight_book"></span>
+      <label for="i-mon">Book <select class="dash-select" id="i-mon" aria-label="Month-end" data-draw="iMon" data-source="insight_book"></select></label></div>
+    <div class="sif-tablewrap" data-draw="iCmp" data-source="insight_book"></div>
+    <h2 id="i-card-h">3. One strategy, read in full</h2>
+    <div class="sif-controls"><label for="i-fund">Strategy <select class="dash-select" id="i-fund" aria-label="Strategy" data-draw="iFundSel" data-source="insight_book"></select></label></div>
+    <div data-draw="iCard" data-source="insight_book"></div>
+    <h2>What kind of stocks, engine by engine (% of NAV, share of the engine in brackets)</h2>
+    <div class="i-prof" data-draw="iProf" data-source="insight_prof"></div>
+    <h2>Sector bets of the net book against the Nifty 500 (points of NAV at the same net exposure)</h2>
+    <div data-draw="iBets" data-source="insight_prof"></div>
+    <h2>Return engines month by month (gross % of NAV; net delta and turnover on the right)</h2>
+    <div class="sif-tablewrap" data-draw="iHist" data-source="insight_book"></div>
+    <details><summary>How the insight is built</summary><div class="note" data-draw="iMethod" data-source="insight_book">—</div></details>
   </section>
 
   <section class="sif-panel" id="attribution" data-pane="attribution" aria-labelledby="attr-h">

@@ -21,6 +21,7 @@ import llm_assist  # noqa: E402
 import prices  # noqa: E402
 import attribution  # noqa: E402
 import structures  # noqa: E402
+import insight  # noqa: E402
 import importlib  # noqa: E402
 
 if __name__ == "__main__":
@@ -47,7 +48,12 @@ if __name__ == "__main__":
         importlib.reload(holdings); holdings.main()   # re-band the newly matched stocks
     attribution.main()                                # what drove each fund's return since its last disclosure
     try:                                              # strategy map: every book split into sleeves (NSE bhavcopy matched)
-        structures.main([(p, b, c) for f, (code, b, page, c) in holdings.all_funds().items() for p in holdings.collect(f)])
+        books_ = [(p, b, c) for f, (code, b, page, c) in holdings.all_funds().items() for p in holdings.collect(f)]
+        out_ = structures.main(books_)
+        try:                                          # strategy insight: engines, exposure, stock profile, motive
+            insight.main(books_, *out_)
+        except Exception as exc:
+            print(f"  ! insight: {exc}")
     except Exception as exc:
         print(f"  ! structures: {exc}")
     print("5/5 build");         build.main()

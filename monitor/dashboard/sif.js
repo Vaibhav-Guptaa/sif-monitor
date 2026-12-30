@@ -2121,15 +2121,194 @@
     const vb = ev.target.closest('button[data-sval]');
     if (vb) { SS.val = vb.dataset.sval; for (const x of root.querySelectorAll('#s-val button')) { x.classList.toggle('on', x === vb); x.setAttribute('aria-pressed', x === vb ? 'true' : 'false'); } dash.draw('sMap'); }
   });
+  // ---------- Strategy insight (view #insight): motive, engines and stock profile per strategy (monitor/insight.py) ----------
+  const IS = { fam: 'Hybrid long-short', mon: '', fund: '' };
+  const I_ENG = [['Carry (arbitrage)', 'Carry (arbitrage)'], ['Option income', 'Option income'], ['Directional equity', 'Directional equity'],
+    ['Long-short book', 'Long-short book'], ['Event / special situations', 'Event / special'], ['Option buying', 'Option buying'], ['Commodity', 'Commodity']];
+  const I_GRP = [['long', 'Long stock book (ex-arbitrage)'], ['options', 'Stocks with options written or bought'], ['lslong', 'Long-short book: longs'],
+    ['shorts', 'Shorts beyond shares held'], ['arb', 'Arbitrage stocks (hedged, no view)'], ['unhedged', 'Unhedged part of the long book']];
+  const I_SIZE = ['Large (1-100)', 'Mid (101-250)', 'Small (251-500)', 'Small (501+)', 'Not on AMFI list'];
+  const iShort = (h) => (h || '').split(':')[0];
+  function iData() {
+    const b = rows('insight_book'), p = rows('insight_prof'), c = rows('insight_cover'); if (!b) return null;
+    if (cache.has(b)) return cache.get(b);
+    const B = b.map((r) => { const o = { ...r, mon: (r.asof || '').slice(0, 7) }; for (const k of Object.keys(r)) if (/^(g_|d_)|_delta$|^nav_cr$|^unhedged_short$|^turnover$|\|/.test(k) || ['equity', 'debt', 'money_market', 'cash_residual', 'reit', 'fund_units', 'n_stocks', 'eff_n', 'top10_share', 'top100_long', 'recent_ipo_long', 'nonfno_long', 'active_share_sector'].includes(k)) o[k] = num(r[k]); return o; });
+    const P = d3.group(p || [], (r) => r.fund + '|' + r.asof);
+    const out = { B, P, C: c || [] }; cache.set(b, out); return out;
+  }
+  const iBooks = (D) => {
+    const by = d3.group(D.B.filter((r) => r.category === IS.fam), (r) => r.fund);
+    return [...by.values()].map((v) => (IS.mon ? v.find((r) => r.mon === IS.mon) : v.slice().sort((a, b) => (a.asof < b.asof ? 1 : -1))[0])).filter(Boolean)
+      .sort((a, b) => (b.nav_cr || 0) - (a.nav_cr || 0));
+  };
+  const iCur = (D) => { const R = iBooks(D); let r = R.find((x) => x.fund === IS.fund); if (!r) { r = R[0]; IS.fund = r ? r.fund : ''; } return r; };
+  const iLabel = (r) => r.brand + (r.source === 'official' ? '' : ' (Groww copy)');
+  const iRedraw = (list) => { for (const n of list || ['iFam', 'iMon', 'iCover', 'iCmp', 'iFundSel', 'iCard', 'iProf', 'iBets', 'iHist']) dash.draw(n); };
+  const iProfOf = (D, r) => D.P.get(r.fund + '|' + r.asof) || [];
+  dash.draw('iNote', (el) => {
+    const D = iData(); if (!D) { failNote(el, dash.data('insight_book').status); return; }
+    const last = d3.max(D.B, (r) => r.asof);
+    el.textContent = 'Built on the line-by-line decomposition of each month-end book (Strategy map). For every strategy: the return engines it runs and their size, its market exposure (net and beta-adjusted delta), the stocks behind each engine (NSE sector, AMFI size band, F&O eligibility, point-in-time beta, momentum and volatility ranks among Nifty 500 names, recent listings), its sector bets against the Nifty 500, and what changed since the previous book. ' +
+      'The last line of each card, marked Inferred, reads the motive from those numbers; everything else is measured. ' + D.B.length + ' books, latest ' + fmtDate(parseDate(last)) + '.';
+  });
+  dash.draw('iCover', (el) => {
+    const D = iData(); if (!D || !D.C.length) { failNote(el, dash.data('insight_cover').status); return; }
+    const cats = S_FAMS.filter((f) => D.C.some((r) => r.category === f)).concat([...new Set(D.C.map((r) => r.category))].filter((f) => !S_FAMS.includes(f)));
+    const fams = d3.rollups(D.C, (v) => ({ n: new Set(v.map((r) => r.category)).size, aum: d3.sum(v, (r) => num(r.aum_cr) || 0), amc: v[0].amc }), (r) => r.family)
+      .sort((a, b) => b[1].n - a[1].n || b[1].aum - a[1].aum);
+    const tbl = document.createElement('table'); const h = tbl.createTHead().insertRow();
+    for (const [t, l] of [['House (brand)', 1], ['Sponsor', 1], ['Families', 0], ...cats.map((c) => [c, 1])]) { const th = document.createElement('th'); th.textContent = t; if (l) th.className = 'l'; h.append(th); }
+    const tb = tbl.createTBody();
+    for (const [fam, m] of fams) {
+      const tr = tb.insertRow();
+      const a = (t, c) => { const td = tr.insertCell(); td.textContent = t; td.className = c; return td; };
+      a(fam, 'l'); a(m.amc, 'l'); a(String(m.n), 'n');
+      for (const c of cats) {
+        const x = D.C.filter((r) => r.family === fam && r.category === c);
+        const td = tr.insertCell(); td.className = 'c';
+        if (!x.length) { td.textContent = ''; td.style.cursor = 'default'; continue; }
+        const lines = x.map((r) => r.fund && r.book ? (iShort(r.headline) + ' \u00b7 net ' + sg1(num(r.net_delta)) + '% \u00b7 \u20b9' + fx(num(r.aum_cr), f0) + ' cr') : ('Launched ' + (r.first_nav || '') + ', no book read yet'));
+        td.textContent = lines.join(' | ');
+        const f = x.find((r) => r.fund && r.book); if (f) { td.dataset.ifund = f.fund; td.dataset.icat = c; } else td.style.cursor = 'default';
+        if (f && f.fund === IS.fund) td.style.background = 'rgba(37,125,224,.10)';
+      }
+    }
+    tbl.onclick = (ev) => { const td = ev.target.closest('td[data-ifund]'); if (!td) return; IS.fam = td.dataset.icat; IS.fund = td.dataset.ifund; IS.mon = ''; iRedraw();
+      const h2 = root && root.querySelector('#i-card-h'); if (h2) h2.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    const n = document.createElement('p'); n.className = 'note';
+    n.textContent = fams.length + ' houses, ' + D.C.length + ' strategies (AMFI scheme list). Cell: the strategy\u2019s archetype from its latest book, net delta (% of NAV) and AUM.';
+    el.replaceChildren(tbl, n);
+  });
+  dash.draw('iFam', (el) => {
+    const D = iData(); if (!D) return; const have = new Set(D.B.map((r) => r.category));
+    el.replaceChildren(...S_FAMS.filter((f) => have.has(f)).map((f) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.ifam = f; b.textContent = f.replace(' long-short', ''); b.className = f === IS.fam ? 'on' : ''; b.setAttribute('aria-pressed', f === IS.fam ? 'true' : 'false'); return b; }));
+  });
+  dash.draw('iMon', (el) => {
+    const D = iData(); if (!D) return;
+    const mons = [...new Set(D.B.filter((r) => r.category === IS.fam).map((r) => r.mon))].sort().reverse();
+    if (IS.mon && !mons.includes(IS.mon)) IS.mon = '';
+    el.replaceChildren(); const o0 = document.createElement('option'); o0.value = ''; o0.textContent = 'Latest book of each fund'; el.append(o0);
+    for (const m of mons) { const o = document.createElement('option'); o.value = m; o.textContent = fmtMon(parseDate(m + '-01')) + ' month-end'; if (m === IS.mon) o.selected = true; el.append(o); }
+    el.onchange = () => { IS.mon = el.value; iRedraw(['iCmp', 'iFundSel', 'iCard', 'iProf', 'iBets', 'iHist']); };
+  });
+  dash.draw('iCmp', (el) => {
+    const D = iData(); if (!D) { failNote(el, dash.data('insight_book').status); return; }
+    const R = iBooks(D); if (!R.length) { failNote(el, 'empty'); return; }
+    const sz = (r, b) => { const x = iProfOf(D, r).find((q) => q.group === 'long' && q.dim === 'Size' && q.bucket === b); return x ? num(x.share) * 100 : NaN; };
+    const fno = (r) => { const x = iProfOf(D, r).find((q) => q.group === 'long' && q.dim === 'F&O' && q.bucket === 'Not F&O'); return x ? num(x.share) * 100 : 0; };
+    const eng = I_ENG.filter(([k]) => R.some((r) => (r['g_' + k] || 0) >= 0.5));
+    const cols = [['Strategy', 'l', (r) => iLabel(r)], ['Book', 'l', (r) => fmtMon(parseDate(r.asof))], ['AUM \u20b9 cr', 'n', (r) => fx(r.nav_cr, f0)], ['Archetype', 'w', (r) => iShort(r.headline)],
+      ['Net delta', 'n', (r) => fx(r.net_delta, sg1), 'shares + futures + options + index, % of NAV'], ['Beta-adj.', 'n', (r) => fx(r.beta_adj_delta, sg1), 'each stock\u2019s delta x its 120-day beta to the Nifty 50, plus index delta'],
+      ...eng.map(([k, lab]) => [lab, 'n', (r) => ((r['g_' + k] || 0) >= 0.05 ? f1(r['g_' + k]) : ''), 'gross % of NAV']),
+      ['Index delta', 'n', (r) => (Math.abs(r.index_delta || 0) >= 0.05 ? sg1(r.index_delta) : '')], ['Short use of 25%', 'n', (r) => fx(r.unhedged_short, f1), 'approximate: short futures beyond shares, written options not covering a long, index shorts'],
+      ['Large', 'n', (r) => fx(sz(r, 'Large (1-100)'), f0), 'long stock book, % by AMFI rank'], ['Mid', 'n', (r) => fx(sz(r, 'Mid (101-250)'), f0)], ['Small', 'n', (r) => fx((sz(r, 'Small (251-500)') || 0) + (sz(r, 'Small (501+)') || 0), f0)],
+      ['Unlisted / new', 'n', (r) => fx(sz(r, 'Not on AMFI list'), f0)], ['Beta', 'n', (r) => fx(r['Long stock book|beta'], f2)], ['Momentum pct', 'n', (r) => fx(Number.isFinite(r['Long stock book|mom6_pct']) ? r['Long stock book|mom6_pct'] : r['Long stock book|mom3_pct'], f0), '6-month (else 3-month) momentum percentile among Nifty 500 names, weighted'],
+      ['Vol pct', 'n', (r) => fx(r['Long stock book|vol60_pct'], f0), '60-day volatility percentile among Nifty 500 names'], ['No F&O', 'n', (r) => fx(fno(r), f0), '% of the long book in stocks without F&O'],
+      ['New listings', 'n', (r) => ((r.recent_ipo_long || 0) >= 0.05 ? f1(r.recent_ipo_long) : ''), '% of NAV listed in the last 12 months'],
+      ['Biggest sector bet', 'w', (r) => (r.over || '').split(', ')[0] + ((r.under || '') ? ' / ' + (r.under || '').split(', ')[0] : '')], ['Turnover', 'n', (r) => fx(r.turnover, f0), 'one-way, % of NAV, vs previous book']];
+    const tbl = document.createElement('table'); const h = tbl.createTHead().insertRow();
+    for (const [t, c, , tip] of cols) { const th = document.createElement('th'); th.textContent = t; if (c !== 'n') th.className = 'l'; if (tip) th.title = tip; h.append(th); }
+    const tb = tbl.createTBody();
+    for (const r of R) { const tr = tb.insertRow(); tr.dataset.ifund = r.fund; if (r.fund === IS.fund) tr.className = 'sel'; for (const [, c, f] of cols) { const td = tr.insertCell(); td.textContent = f(r); td.className = c; } }
+    tbl.onclick = (ev) => { const tr = ev.target.closest('tr[data-ifund]'); if (!tr) return; IS.fund = tr.dataset.ifund; iRedraw(['iCover', 'iCmp', 'iFundSel', 'iCard', 'iProf', 'iBets', 'iHist']);
+      const h2 = root && root.querySelector('#i-card-h'); if (h2) h2.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    const n = document.createElement('p'); n.className = 'note'; n.textContent = R.length + ' strategies. Engines in gross % of NAV; size, style and F&O columns describe the long stock book outside arbitrage. Hover a header for its definition; click a row to read the strategy in full.';
+    el.replaceChildren(tbl, n);
+  });
+  dash.draw('iFundSel', (el) => {
+    const D = iData(); if (!D) return; const R = iBooks(D); const cur = iCur(D); el.replaceChildren();
+    for (const r of R) { const o = document.createElement('option'); o.value = r.fund; o.textContent = iLabel(r) + ' \u00b7 ' + fmtMon(parseDate(r.asof)) + ' \u00b7 \u20b9' + fx(r.nav_cr, f0) + ' cr'; if (cur && r.fund === cur.fund) o.selected = true; el.append(o); }
+    el.onchange = () => { IS.fund = el.value; iRedraw(['iCover', 'iCmp', 'iCard', 'iProf', 'iBets', 'iHist']); };
+  });
+  dash.draw('iCard', (el) => {
+    const D = iData(); if (!D) { failNote(el, dash.data('insight_book').status); return; } const r = iCur(D); if (!r) { failNote(el, 'empty'); return; }
+    const box = document.createElement('div'); box.className = 'i-card';
+    const hd = document.createElement('div'); hd.className = 'i-head'; hd.textContent = r.brand + ' ' + r.category + ': ' + r.headline; box.append(hd);
+    const sub = document.createElement('p'); sub.className = 'note'; sub.textContent = 'Book of ' + fmtDate(parseDate(r.asof)) + ' (' + (r.source === 'official' ? 'AMC file' : 'Groww copy of the disclosure: values only, option sizes estimated') + '), AUM \u20b9' + fx(r.nav_cr, f0) + ' cr.'; box.append(sub);
+    const dl = document.createElement('dl');
+    for (const [k, lab] of [['engine', 'Return engines'], ['exposure', 'Market exposure'], ['stocks', 'What it buys'], ['shorts', 'Shorts'], ['options', 'Options'], ['bets', 'Sector bets'], ['change', 'What changed'], ['motive', 'Motive']]) {
+      if (!r[k]) continue; const dt = document.createElement('dt'); dt.textContent = lab; const dd = document.createElement('dd'); dd.textContent = r[k]; if (k === 'motive') dd.className = 'mot'; dl.append(dt, dd);
+    }
+    box.append(dl); el.replaceChildren(box);
+  });
+  dash.draw('iProf', (el) => {
+    const D = iData(); if (!D) return; const r = iCur(D); if (!r) { el.replaceChildren(); return; }
+    const P = iProfOf(D, r); const boxes = [];
+    for (const [g, title] of I_GRP) {
+      const G = P.filter((q) => q.group === g); if (!G.length) continue;
+      const names = G.find((q) => q.dim === 'Names');
+      const b = document.createElement('div'); b.className = 'i-box';
+      const h = document.createElement('h3'); h.textContent = title + (names ? ': ' + f1(num(names.pct_nav)) + '% of NAV, ' + names.share + ' stocks' : ''); b.append(h);
+      if (names) { const p = document.createElement('p'); p.className = 'note'; p.textContent = 'Largest: ' + names.bucket; b.append(p); }
+      const t = document.createElement('table'); const tb = t.createTBody();
+      const row = (a, v, s) => { const tr = tb.insertRow(); const c1 = tr.insertCell(); c1.textContent = a; c1.className = 'l'; const c2 = tr.insertCell(); c2.textContent = v; c2.className = 'n'; const c3 = tr.insertCell(); c3.textContent = s || ''; c3.className = 'n'; };
+      const sec = G.filter((q) => q.dim === 'Sector').sort((a, c) => num(c.pct_nav) - num(a.pct_nav));
+      if (sec.length) { row('Sector', '% NAV', 'share'); for (const q of sec.slice(0, 6)) row('  ' + q.bucket, f1(num(q.pct_nav)), f0(num(q.share) * 100) + '%'); if (sec.length > 6) row('  ' + (sec.length - 6) + ' other sectors', f1(d3.sum(sec.slice(6), (q) => num(q.pct_nav))), f0(d3.sum(sec.slice(6), (q) => num(q.share)) * 100) + '%'); }
+      const sz = G.filter((q) => q.dim === 'Size'); if (sz.length) { row('Size (AMFI rank)', '', ''); for (const s of I_SIZE) { const q = sz.find((x) => x.bucket === s); if (q) row('  ' + s, f1(num(q.pct_nav)), f0(num(q.share) * 100) + '%'); } }
+      const fo = G.filter((q) => q.dim === 'F&O'); for (const q of fo) row(q.bucket === 'F&O' ? 'Has F&O' : 'No F&O', f1(num(q.pct_nav)), f0(num(q.share) * 100) + '%');
+      const li = G.find((q) => q.dim === 'Listing'); if (li && num(li.pct_nav) >= 0.05) row('Listed in last 12 months', f1(num(li.pct_nav)), f0(num(li.share) * 100) + '%');
+      const st = G.filter((q) => q.dim === 'Style'); const lab = { beta: 'Beta (120-day, vs Nifty 50)', mom3_pct: '3-month momentum pct', mom6_pct: '6-month momentum pct', vol60_pct: '60-day volatility pct' };
+      for (const q of st) { const v = num(q.pct_nav); if (Number.isFinite(v)) row(lab[q.bucket] || q.bucket, q.bucket === 'beta' ? f2(v) : f0(v), 'covers ' + f0(num(q.share) * 100) + '%'); }
+      b.append(t); boxes.push(b);
+    }
+    if (!boxes.length) { const p = document.createElement('p'); p.className = 'note'; p.textContent = 'No stock book in this month.'; boxes.push(p); }
+    el.replaceChildren(...boxes);
+  });
+  dash.draw('iBets', (el) => {
+    const D = iData(); if (!D) return; const r = iCur(D); if (!r) { el.replaceChildren(); return; }
+    const A = iProfOf(D, r).filter((q) => q.group === 'net' && q.dim === 'Sector active').map((q) => ({ s: q.bucket, a: num(q.pct_nav), w: num(q.share) })).filter((q) => Number.isFinite(q.a)).sort((x, y) => y.a - x.a);
+    if (!A.length || (r.net_delta || 0) <= 5) { const p = document.createElement('p'); p.className = 'note'; p.textContent = 'Net exposure is too small for sector bets to matter in this book.'; el.replaceChildren(p); return; }
+    const mx = d3.max(A, (q) => Math.abs(q.a)) || 1;
+    const tbl = document.createElement('table'); const h = tbl.createTHead().insertRow();
+    for (const [t, l] of [['Sector (NSE)', 1], ['Fund net delta, % NAV', 0], ['Active vs Nifty 500, pts', 0], ['', 1]]) { const th = document.createElement('th'); th.textContent = t; if (l) th.className = 'l'; h.append(th); }
+    const tb = tbl.createTBody();
+    for (const q of A) {
+      const tr = tb.insertRow(); const c1 = tr.insertCell(); c1.textContent = q.s; c1.className = 'l';
+      const c2 = tr.insertCell(); c2.textContent = fx(q.w, f1); c2.className = 'n'; const c3 = tr.insertCell(); c3.textContent = sg1(q.a); c3.className = 'n';
+      const c4 = tr.insertCell(); c4.className = 'l'; const w = Math.round(Math.abs(q.a) / mx * 120);
+      c4.innerHTML = '<span style="display:inline-block;width:120px;text-align:right">' + (q.a < 0 ? '<i class="i-bar" style="width:' + w + 'px;background:#ec4647"></i>' : '') + '</span><span style="display:inline-block;width:1px;height:12px;background:#5b6474;vertical-align:middle"></span>' + (q.a > 0 ? '<i class="i-bar" style="width:' + w + 'px;background:#257de0"></i>' : '');
+    }
+    const n = document.createElement('p'); n.className = 'note'; n.textContent = 'Active = the fund\u2019s net delta in the sector minus the Nifty 500 sector weight times the fund\u2019s total net delta. Nifty 500 weights from full average market cap (AMFI list), not free float. Sectors under 0.3 pts are left out. Active share across sectors: ' + fx(r.active_share_sector, f0) + '%.';
+    el.replaceChildren(tbl, n);
+  });
+  dash.draw('iHist', (el) => {
+    const D = iData(); if (!D) return; const r = iCur(D); if (!r) { el.replaceChildren(); return; }
+    const H = D.B.filter((x) => x.fund === r.fund).sort((a, b) => (a.asof < b.asof ? -1 : 1));
+    const eng = I_ENG.concat([['Index overlay', 'Index overlay'], ['Stock hedges', 'Stock hedges']]).filter(([k]) => H.some((x) => (x['g_' + k] || 0) >= 0.5));
+    const tbl = document.createElement('table'); const h = tbl.createTHead().insertRow();
+    for (const t of ['Book', 'Source', 'Archetype', ...eng.map((e) => e[1]), 'Net delta', 'Beta-adj.', 'Turnover']) { const th = document.createElement('th'); th.textContent = t; if (['Book', 'Source', 'Archetype'].includes(t)) th.className = 'l'; h.append(th); }
+    const tb = tbl.createTBody();
+    for (const x of H) {
+      const tr = tb.insertRow(); if (x.asof === r.asof) tr.className = 'sel';
+      const a = (t, c, tip) => { const td = tr.insertCell(); td.textContent = t; td.className = c; if (tip) td.title = tip; };
+      a(fmtMon(parseDate(x.asof)), 'l'); a(x.source === 'official' ? 'AMC file' : 'Groww', 'l'); a(iShort(x.headline), 'w');
+      for (const [k] of eng) a((x['g_' + k] || 0) >= 0.05 ? f1(x['g_' + k]) : '', 'n', 'delta ' + fx(x['d_' + k], sg1));
+      a(fx(x.net_delta, sg1), 'n'); a(fx(x.beta_adj_delta, sg1), 'n'); a(fx(x.turnover, f0), 'n');
+    }
+    el.replaceChildren(tbl);
+  });
+  dash.draw('iMethod', (el) => {
+    el.innerHTML = [
+      '<b>Engines.</b> Each component from the Strategy map is assigned to one engine: carry (shares fully hedged by the same stock\u2019s future, and commodity cash-futures), option income (covered calls, collars, written options not covering a long), directional equity (unhedged shares, long futures, protected longs), long-short book (single-stock futures books and inferred relative-value pairs), event (merger arbitrage from the sourced deal list), option buying, index overlay. Partly hedged stock counts its hedged part as a stock hedge with no delta.',
+      '<b>Stocks.</b> Sector: NSE industry from the Nifty 500, Nifty Total Market and Nifty Microcap 250 constituent lists; for other stocks, the fund\u2019s own industry label, mapped to the NSE sector most often seen with that label in the books. Size: rank in AMFI\u2019s Jan\u2013Jun 2026 average market-cap list (1\u2013100 large, 101\u2013250 mid, 251+ small). F&O: NSE F&O list of that month. Style: 120-day beta to the Nifty 50, 3- and 6-month price momentum and 60-day volatility, each as a percentile among Nifty 500 names with prices, all measured up to the book date. New listings: listed within 12 months of the book date.',
+      '<b>Exposure.</b> Net delta = shares + futures + option deltas (Black-76 at implied volatility) + index lines. Beta-adjusted delta weights each stock by its beta (1.0 where no price history). Unhedged short use is an approximation of SEBI\u2019s 25% limit: short futures beyond shares held, written options beyond the long they cover, and net index shorts. For ex-top-100 strategies, top-100 exposure = stocks ranked 1\u2013100 plus long index futures.',
+      '<b>Motive.</b> The last line of each card is a reading, labelled Inferred: it states what the measured mix is built to earn and what it gives up. It is not the fund\u2019s own statement; the stated allocation from the AMFI scheme document is quoted where the family sets limits.',
+      '<b>Limits.</b> Month-end snapshots. Groww copies have no quantities, so their option sizes are estimates. Price history starts on 1 Jun 2026, so momentum is 3- and 6-month only and 12-month momentum is not available.'].map((t) => '<p>' + t + '</p>').join('');
+  });
+  root && root.addEventListener('click', (ev) => {
+    const fb = ev.target.closest('button[data-ifam]');
+    if (fb) { IS.fam = fb.dataset.ifam; IS.fund = ''; iRedraw(); }
+  });
   // view switch: #summary shows the family summary; anything else shows the dashboard (redrawn so charts size to the page)
   function setView() {
     if (!root) return;
-    const v = location.hash === '#summary' ? 'summary' : location.hash === '#monthly' ? 'monthly' : location.hash === '#ledgers' ? 'ledgers' : location.hash === '#attribution' ? 'attribution' : location.hash === '#strategies' ? 'strategies' : '';
+    const v = location.hash === '#summary' ? 'summary' : location.hash === '#monthly' ? 'monthly' : location.hash === '#ledgers' ? 'ledgers' : location.hash === '#attribution' ? 'attribution' : location.hash === '#strategies' ? 'strategies' : location.hash === '#insight' ? 'insight' : '';
     const was = root.dataset.view || '';
     if (v) root.dataset.view = v; else delete root.dataset.view;
     if (was === v) return;
     if (!v) { const names = new Set([...root.querySelectorAll('[data-draw]')].map((e) => e.dataset.draw)); for (const n of names) dash.draw(n); }
     if (v === 'attribution') for (const n of ['aTime', 'aHeat', 'aDrill', 'aMonthly']) dash.draw(n);
+    if (v === 'insight') for (const n of ['iNote', 'iCover', 'iFam', 'iMon', 'iCmp', 'iFundSel', 'iCard', 'iProf', 'iBets', 'iHist', 'iMethod']) dash.draw(n);
     if (v === 'strategies') for (const n of ['sNote', 'sFam', 'sMon', 'sMap', 'sFundSel', 'sFund', 'sHist', 'sSlSel', 'sLines', 'sMethod']) dash.draw(n);
     if (v === 'monthly') for (const n of ['mAum', 'mPeers', 'mFundSel', 'mFundNote', 'mCash', 'mCap', 'mFno', 'mNet', 'mStrat']) dash.draw(n);
     window.scrollTo(0, 0);
