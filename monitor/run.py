@@ -22,6 +22,7 @@ import prices  # noqa: E402
 import attribution  # noqa: E402
 import structures  # noqa: E402
 import insight  # noqa: E402
+import audit  # noqa: E402
 import importlib  # noqa: E402
 
 if __name__ == "__main__":
@@ -57,3 +58,7 @@ if __name__ == "__main__":
     except Exception as exc:
         print(f"  ! structures: {exc}")
     print("5/5 build");         build.main()
+    try:                                              # robustness audit: every book tested line by line and against the NAV
+        audit.main(books_ if "books_" in dir() else None)
+    except Exception as exc:
+        print(f"  ! audit: {exc}")

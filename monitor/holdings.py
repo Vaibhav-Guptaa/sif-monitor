@@ -699,7 +699,10 @@ def _match_abbrev(lines: list[dict]) -> None:
 TATA_SEC = [  # heading text -> section, for Tata's half-yearly layout (Titanium)
     (r"stock future|index future", "fut"), (r"stock option|index option", "opt"), (r"^equity", "equity"),
     (r"real estate investment|infrastructure investment|reit|invit", "reit"),
-    (r"government securities", "gsec"), (r"debentures|bonds", "debt"), (r"money market", "mm"),
+    (r"government securities", "gsec"), (r"debentures|bonds|^debt instruments", "debt"), (r"money market", "mm"),
+    # Titanium asset allocator (Nov 2026): physical gold and silver held, hedged by short MCX futures, in two blocks
+    # with no ISIN and no Long/Short cell: quantity, market value, % are the last three numbers
+    (r"commodity derivative", "commfut"), (r"commodit", "comm"),
 ]
 
 
@@ -755,6 +758,10 @@ def parse_tata(rows: list[tuple], path: Path, fund: str) -> dict:
             lines.append(dict(name=nm, isin="", ind="", qty=qty, mv_lakh=mv * unit, pct=pct, section=sec))
             continue
         if isin_i is None:
+            if section in ("comm", "commfut") and len(nums) >= 3:
+                qty, mv, pct = nums[-3:]
+                lines.append(dict(name=name, isin="", ind="", qty=qty, mv_lakh=mv * unit, pct=pct, section=section))
+                continue
             if re.search(r"repo|treps|tri-?party|net current|net receivable|cash", low) and len(nums) >= 2:
                 lines.append(dict(name=name, isin="", ind="", qty=None, mv_lakh=nums[-2] * unit, pct=nums[-1],
                                   section="treps" if re.search(r"repo|treps|tri-?party", low) else "cash"))
@@ -766,8 +773,10 @@ def parse_tata(rows: list[tuple], path: Path, fund: str) -> dict:
                         break
             continue
         qty, mv, pct = (num(cells[isin_i + j]) if isin_i + j < len(cells) else None for j in (1, 2, 3))
-        lines.append(dict(name=name, isin=cells[isin_i].strip(), ind=str(cells[nc + 2] or "").strip(), qty=qty,
-                          mv_lakh=mv * unit if mv is not None else None, pct=pct, section=section))
+        isin = cells[isin_i].strip()
+        lines.append(dict(name=name, isin=isin, ind=str(cells[nc + 2] or "").strip(), qty=qty,
+                          mv_lakh=mv * unit if mv is not None else None, pct=pct,
+                          section="mf" if isin.startswith("INF") else section))   # INF... = mutual fund units
     base = sum(l["pct"] or 0 for l in lines if l["section"] not in ("fut", "opt"))
     if abs(base - 100) < 0.5:  # options stated at notional (May 2026): keep the sign only
         for l in lines:
@@ -1147,6 +1156,10 @@ def classify(l: dict) -> dict:
         kind = "MF"
     elif sec == "irs":
         kind = "IRS"
+    elif sec == "comm":
+        kind = "COMM"
+    elif sec == "commfut":
+        kind = "COMMFUT"
     elif sec == "pref":
         kind = "EQ"
     else:
@@ -1503,6 +1516,28 @@ def commodity_fix(p: dict) -> dict:
     return p
 
 
+def net_assets_fix(p: dict) -> dict:
+    """Net assets implied by the file's own lines: each line's market value / its % of NAV. Where at least ten
+    stock lines agree on one figure and the stated net assets differ from it by more than 2%, the stated figure was
+    taken from the wrong place (qsif, Mar 2026: one workbook, the three strategies' totals cross-read) and the
+    implied figure is used. The original is kept as net_assets_stated_cr."""
+    import statistics
+    na = p.get("net_assets_cr") or 0
+    if p.get("source") != "official":
+        return p
+    imp = [l["mv_lakh"] / l["pct"] for l in p["lines"]
+           if l["kind"] == "EQ" and l.get("mv_lakh") and l.get("pct") and abs(l["pct"]) >= 0.3]
+    if len(imp) < 10:
+        return p
+    med = statistics.median(imp)          # lakh per 1% of NAV = net assets in crore
+    agree = sum(1 for v in imp if abs(v / med - 1) <= 0.005) / len(imp)
+    if agree >= 0.7 and med > 0 and (na <= 0 or abs(na / med - 1) > 0.02):
+        p["net_assets_stated_cr"] = na
+        p["net_assets_cr"] = med
+        p["net_assets_note"] = f"stated net assets Rs {na:,.1f} cr replaced by Rs {med:,.1f} cr implied by {len(imp)} stock lines (value / % of NAV)"
+    return p
+
+
 def fill_option_values(off: dict, gp: dict) -> int:
     """Official files that list stock options only as placeholders (e.g. Platinum: +/-0.0001%, no value): take the
     values from Groww's copy of the same month, per underlying and option type, split evenly across the file's lines."""
@@ -1573,7 +1608,7 @@ def collect(fund: str) -> list:
     if g.exists() and "2026-09" not in have:
         ports.append(parse_groww(g, fund))
     ports.sort(key=lambda p: p["asof"] or "")
-    return [commodity_fix(p) for p in ports]
+    return [net_assets_fix(commodity_fix(p)) for p in ports]
 
 
 def main() -> None:

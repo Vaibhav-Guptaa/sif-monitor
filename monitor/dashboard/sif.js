@@ -1228,10 +1228,11 @@
     el.replaceChildren(tbl);
   });
   // ---------- Monthly portfolios (view #monthly): AMC month-end disclosures from the research workbook ----------
-  const MS = { fund: null, scale: 'log', metric: 'fi', layout: 'panels', basis: 'nav' };
+  const MS = { fund: null, scale: 'log', metric: 'fi', layout: 'panels', basis: 'nav', cat: 'Hybrid long-short' };
+  const M_CATS = ['Hybrid long-short', 'Equity long-short', 'Ex-top 100 long-short', 'Active asset allocator', 'Sector rotation'];
   const mrows = () => {
     const d = rows('monthly'); if (!d) return null; if (cache.has(d)) return cache.get(d);
-    const o = d.map((r) => { const q = { ...r }; for (const k of Object.keys(r)) if (!['fund', 'month', 'asof', 'opt_note', 'split_source'].includes(k)) q[k] = num(r[k]); q.date = parseDate(String(r.asof).slice(0, 10)) || parseDate(r.month + '-01'); q.fi_debt = q.tbills + q.mm_other + q.corp_debt + q.gsec + q.treps_cash; q.fi = q.fi_debt + (q.deriv_ok === 1 ? (q.s_arb || 0) : 0); q.sov = q.tbills + q.gsec; q.calls = q.s_calls + q.s_both + q.s_untyped;
+    const o = d.map((r) => { const q = { ...r }; for (const k of Object.keys(r)) if (!['fund', 'code', 'category', 'month', 'asof', 'opt_note', 'split_source'].includes(k)) q[k] = num(r[k]); q.date = parseDate(String(r.asof).slice(0, 10)) || parseDate(r.month + '-01'); q.fi_debt = q.tbills + q.mm_other + q.corp_debt + q.gsec + q.treps_cash; q.fi = q.fi_debt + (q.deriv_ok === 1 ? (q.s_arb || 0) : 0); q.sov = q.tbills + q.gsec; q.calls = q.s_calls + q.s_both + q.s_untyped;
       // no futures or options captured for that month: the stock cannot be called unhedged
       q.s_nocap = q.deriv_ok === 0 ? q.s_plain : 0; if (q.deriv_ok === 0) q.s_plain = 0;
       q.fno = (q.fno_large || 0) + (q.fno_mid || 0) + (q.fno_small || 0) + (q.fno_unclassified || 0);
@@ -1241,9 +1242,11 @@
       return q; });
     cache.set(d, o); return o;
   };
-  const mfunds = () => { const R = mrows(); return R ? d3.groups(R, (r) => r.fund).map(([f, a]) => { a.sort((x, y) => x.date - y.date); return { f, a, last: a[a.length - 1] }; }).sort((x, y) => y.last.aum_cr - x.last.aum_cr) : []; };
-  const mhouse = (f) => { const R = fams(); const r = R && R.find((x) => x.family === f && x.category === 'Hybrid long-short'); return r ? (AMC_SHORT[r.amc] || r.amc) : ''; };
-  const mname = (f) => f + (mhouse(f) ? ' (' + mhouse(f) + ')' : '');
+  // one series per AMFI strategy code within the chosen family (a house with several families has one book per family a month)
+  const mcat = (r) => r.category || 'Hybrid long-short';
+  const mfunds = () => { const R = mrows(); return R ? d3.groups(R.filter((r) => mcat(r) === MS.cat), (r) => r.code || r.fund).map(([f, a]) => { a.sort((x, y) => x.date - y.date); return { f, brand: a[0].fund, a, last: a[a.length - 1] }; }).sort((x, y) => y.last.aum_cr - x.last.aum_cr) : []; };
+  const mhouse = (f) => { const R = fams(); const r = R && R.find((x) => String(x.code).toUpperCase() === String(f).toUpperCase()); return r ? (AMC_SHORT[r.amc] || r.amc) : ''; };
+  const mname = (f) => { const g = mfunds().find((x) => x.f === f); const b = g ? g.brand : f; return b + (mhouse(f) ? ' (' + mhouse(f) + ')' : ''); };
   const mfcol = (f) => col(Math.max(0, mfunds().findIndex((x) => x.f === f)));
   const mfdash = (f) => [null, '7 4', '2 3'][Math.floor(Math.max(0, mfunds().findIndex((x) => x.f === f)) / C.length) % 3];
   // one hue per category (dataviz palette; stack orders checked for colour-blind and normal-vision separation)
@@ -1347,7 +1350,14 @@
     const R = mrows(); if (!R) { el.textContent = '—'; return; }
     const gaps = [...new Set(R.filter((r) => r.deriv_ok === 0).map((r) => r.fund))];
     const ms = R.map((r) => r.month).sort(), mf = (m) => fmtMon(parseDate(m + '-01'));
-    el.textContent = 'Month-end portfolios ' + mf(ms[0]) + ' – ' + mf(ms[ms.length - 1]) + ' for ' + new Set(R.map((r) => r.fund)).size + ' funds, taken from the AMCs\' own monthly disclosures. Every percentage is of the fund\'s total NAV (the whole fund: shares, bonds and cash together) unless a chart says "within sleeve". ' + (gaps.length ? 'No futures or options rows were captured for ' + gaps.join(', ') + ', so their net equity, arbitrage and option figures are not shown (their cash, debt and cap figures are fine).' : '');
+    const byCat = M_CATS.map((c) => [c, new Set(R.filter((r) => mcat(r) === c).map((r) => r.code || r.fund)).size]).filter((x) => x[1]);
+    el.textContent = 'Month-end portfolios ' + mf(ms[0]) + ' – ' + mf(ms[ms.length - 1]) + ' for ' + new Set(R.map((r) => r.code || r.fund)).size + ' strategies (' + byCat.map((x) => x[1] + ' ' + x[0].toLowerCase()).join(', ') + '), one book per strategy per month-end, taken from the AMCs\' own monthly disclosures. Every percentage is of the fund\'s total NAV (the whole fund: shares, bonds and cash together) unless a chart says "within sleeve". ' + (gaps.length ? 'No futures or options rows were captured for ' + gaps.join(', ') + ', so their net equity, arbitrage and option figures are not shown (their cash, debt and cap figures are fine).' : '');
+  });
+  dash.draw('mCat', (el) => {
+    const R = mrows(); if (!R) return; el.replaceChildren();
+    for (const c of M_CATS) { const n = new Set(R.filter((r) => mcat(r) === c).map((r) => r.code || r.fund)).size; if (!n) continue;
+      const b = document.createElement('button'); b.type = 'button'; b.dataset.mcat = c; b.textContent = c + ' (' + n + ')'; b.className = c === MS.cat ? 'on' : ''; b.setAttribute('aria-pressed', c === MS.cat ? 'true' : 'false'); el.append(b); }
+    const h = root && root.querySelector('#m-aum-h'); if (h) h.textContent = 'AUM at each month-end, all ' + MS.cat.toLowerCase() + ' strategies (one line per strategy)';
   });
   dash.draw('mAum', (el) => {
     const F = mfunds(); if (!F.length) { failNote(el, dash.data('monthly').status); return; }
@@ -2299,23 +2309,156 @@
     const fb = ev.target.closest('button[data-ifam]');
     if (fb) { IS.fam = fb.dataset.ifam; IS.fund = ''; iRedraw(); }
   });
+  // ---------- Robustness checks (view #checks): every month-end book tested (monitor/audit.py) ----------
+  const CS = { fam: 'Hybrid long-short', book: '', st: 'issues' };
+  const C_WHAT = { A1: 'Exactly one book per strategy and month-end, so month-by-month lines never mix strategies',
+    A2: 'The book is a month-end snapshot (last trading days of the month)',
+    B1: 'Lines add up to 100% of NAV (AMC files: cash-type lines plus option premiums; Groww copies: every line)',
+    B2: 'Rupee market values add up to the net assets the file states',
+    B3: 'Each line\u2019s % of NAV equals its market value / net assets',
+    B4: 'Stocks mapped to an AMFI size band; unranked stock split into new listings, pre-listing/unlisted, and unmatched names',
+    C1: 'Derivative lines present when the neighbouring books are hedged',
+    C2: 'Option lines sized from NSE prices rather than an assumption',
+    D1: 'Net assets agree with Groww\u2019s record of the same portfolio date',
+    D2: 'The AUM path agrees with the NAV path (implied net flows are plausible)',
+    E1: 'Unhedged short within SEBI\u2019s 25% of NAV',
+    E2: 'Asset mix inside the family\u2019s SEBI band',
+    F1: 'Net exposure does not jump more than 25 points month on month without a reason',
+    G1: 'The book\u2019s beta-adjusted exposure matches the NAV\u2019s daily beta to the Nifty 50 over the following sessions',
+    G2: 'The book, replayed on its own stocks\u2019 daily prices, tracks the NAV (slope near 1)' };
+  const C_ICON = { ok: '\u2713 OK', warn: '! Warn', fail: '\u2715 Fail', 'n/a': '\u2013' };
+  const C_COL = { ok: 'var(--color-ok)', warn: 'var(--color-warn)', fail: 'var(--color-bad)', 'n/a': 'var(--color-fg-muted)' };
+  function cData() {
+    const c = rows('audit_checks'), b = rows('audit_books'), v = rows('audit_cover'); if (!c || !b) return null;
+    if (cache.has(c)) return cache.get(c);
+    const out = { C: c, B: b.map((r) => ({ ...r, mon: String(r.asof).slice(0, 7), n_warn: num(r.n_warn), n_fail: num(r.n_fail) })), V: v || [], by: d3.group(c, (r) => r.code + '|' + r.asof) };
+    cache.set(c, out); return out;
+  }
+  const cTag = (el, st, txt) => { const s = document.createElement('span'); s.textContent = txt || C_ICON[st] || st; s.style.color = C_COL[st] || ''; s.style.fontWeight = st === 'ok' || st === 'n/a' ? 400 : 700; el.append(s); return s; };
+  dash.draw('cNote', (el) => {
+    const D = cData(); if (!D) { failNote(el, dash.data('audit_checks').status); return; }
+    const n = (s) => D.C.filter((r) => r.status === s).length;
+    el.textContent = D.B.length + ' month-end books (' + new Set(D.B.map((r) => r.code)).size + ' strategies) tested with ' + Object.keys(C_WHAT).length + ' checks: ' + n('ok') + ' passed, ' + n('warn') + ' warnings, ' + n('fail') + ' failures (' + n('n/a') + ' not applicable). ' +
+      'The checks test each file against itself (totals, values), against independent records (AMFI category AUM, Groww, the daily NAV) and against SEBI\u2019s limits. The strongest test is G2: the book, held still, is replayed on its stocks\u2019 daily prices and compared with the NAV the fund actually reported.';
+  });
+  dash.draw('cSum', (el) => {
+    const D = cData(); if (!D) { failNote(el, dash.data('audit_checks').status); return; }
+    const tbl = document.createElement('table'); const h = tbl.createTHead().insertRow();
+    for (const [t, l] of [['Check', 1], ['What it tests', 1], ['Books tested', 0], ['OK', 0], ['Warn', 0], ['Fail', 0]]) { const th = document.createElement('th'); th.textContent = t; if (l) th.className = 'l'; h.append(th); }
+    const tb = tbl.createTBody();
+    for (const k of Object.keys(C_WHAT)) {
+      const x = D.C.filter((r) => r.check === k && r.status !== 'n/a'); if (!x.length) continue;
+      const tr = tb.insertRow(); const a = (t, c) => { const td = tr.insertCell(); td.className = c; td.textContent = t; return td; };
+      a(k, 'l'); const w = a(C_WHAT[k], 'l w'); w.style.whiteSpace = 'normal'; a(String(x.length), 'n');
+      for (const s of ['ok', 'warn', 'fail']) { const td = tr.insertCell(); td.className = 'n'; const c = x.filter((r) => r.status === s).length; if (c) cTag(td, s, String(c)); else td.textContent = '0'; }
+    }
+    el.replaceChildren(tbl);
+  });
+  dash.draw('cCover', (el) => {
+    const D = cData(); if (!D || !D.V.length) { failNote(el, dash.data('audit_cover').status); return; }
+    const fams = [...new Set(D.V.map((r) => r.family))], mons = [...new Set(D.V.map((r) => r.month))].sort().filter((m) => D.V.some((r) => r.month === m && num(r.amfi_aum_cr) > 0));
+    const tbl = document.createElement('table'); const h = tbl.createTHead().insertRow();
+    const th0 = document.createElement('th'); th0.textContent = 'Family'; th0.className = 'l'; h.append(th0);
+    for (const m of mons) { const th = document.createElement('th'); th.textContent = fmtMon(parseDate(m + '-01')); h.append(th); }
+    const tb = tbl.createTBody();
+    for (const f of fams) {
+      const tr = tb.insertRow(); const td0 = tr.insertCell(); td0.className = 'l'; td0.textContent = f;
+      for (const m of mons) {
+        const r = D.V.find((x) => x.family === f && x.month === m); const td = tr.insertCell(); td.className = 'n';
+        if (!r || !(num(r.amfi_aum_cr) > 0)) { td.textContent = ''; continue; }
+        if (!(num(r.books) > 0)) { td.textContent = 'no book'; td.style.color = 'var(--color-fg-muted)'; td.title = 'none of the ' + r.schemes + ' strategies’ books for this month is held (not disclosed yet, or the AMC publishes every other month)'; continue; }
+        cTag(td, r.status, f0(num(r.cover_pct)) + '%');
+        td.title = r.books + ' of ' + r.schemes + ' strategies held; books \u20b9' + f0(num(r.held_cr)) + ' cr vs AMFI \u20b9' + f0(num(r.amfi_aum_cr)) + ' cr';
+      }
+    }
+    const n = document.createElement('p'); n.className = 'note';
+    n.textContent = 'Net assets of the books we hold, as % of AMFI\u2019s own category AUM for that month-end. About 100% means every strategy is held and its net assets are read right; below means books are missing that month (hover for counts); above 103% would mean a book counted twice or a units error.';
+    el.replaceChildren(tbl, n);
+  });
+  dash.draw('cFam', (el) => {
+    const D = cData(); if (!D) return; const have = new Set(D.B.map((r) => r.category));
+    el.replaceChildren(...S_FAMS.filter((f) => have.has(f)).map((f) => { const b = document.createElement('button'); b.type = 'button'; b.dataset.cfam = f; b.textContent = f.replace(' long-short', ''); b.className = f === CS.fam ? 'on' : ''; b.setAttribute('aria-pressed', f === CS.fam ? 'true' : 'false'); return b; }));
+  });
+  dash.draw('cGrid', (el) => {
+    const D = cData(); if (!D) { failNote(el, dash.data('audit_books').status); return; }
+    const B = D.B.filter((r) => r.category === CS.fam); const mons = [...new Set(B.map((r) => r.mon))].sort();
+    const strat = d3.groups(B, (r) => r.code).sort((a, b) => (a[1][0].brand < b[1][0].brand ? -1 : 1));
+    const tbl = document.createElement('table'); const h = tbl.createTHead().insertRow();
+    const th0 = document.createElement('th'); th0.textContent = 'Strategy'; th0.className = 'l'; h.append(th0);
+    for (const m of mons) { const th = document.createElement('th'); th.textContent = fmtMon(parseDate(m + '-01')); h.append(th); }
+    const tb = tbl.createTBody();
+    for (const [code, v] of strat) {
+      const tr = tb.insertRow(); const td0 = tr.insertCell(); td0.className = 'l'; td0.textContent = v[0].brand + ' \u00b7 ' + code;
+      for (const m of mons) {
+        const r = v.find((x) => x.mon === m); const td = tr.insertCell(); td.className = 'n';
+        if (!r) { td.textContent = ''; continue; }
+        const txt = r.status === 'ok' ? C_ICON.ok : (r.n_fail ? '\u2715 ' + r.n_fail + ' fail' : '') + (r.n_fail && r.n_warn ? ', ' : '') + (r.n_warn ? '! ' + r.n_warn + ' warn' : '');
+        cTag(td, r.status, txt); td.dataset.cbook = r.code + '|' + r.asof; td.style.cursor = 'pointer';
+        if (r.source !== 'official') { const g = document.createElement('span'); g.textContent = ' G'; g.title = 'Groww copy of the AMC disclosure'; g.style.color = 'var(--color-fg-muted)'; td.append(g); }
+        if (CS.book === td.dataset.cbook) td.style.background = 'rgba(37,125,224,.10)';
+      }
+    }
+    const n = document.createElement('p'); n.className = 'note'; n.textContent = 'Click a cell for every check on that book. G = read from Groww\u2019s copy of the AMC disclosure (no quantities), not the AMC file.';
+    el.replaceChildren(tbl, n);
+  });
+  dash.draw('cBook', (el) => {
+    const D = cData(); if (!D) return;
+    const cand = D.B.filter((r) => r.category === CS.fam);
+    if (!CS.book || !D.by.has(CS.book)) { const w = cand.filter((r) => r.status !== 'ok').sort((a, b) => b.n_fail - a.n_fail || b.n_warn - a.n_warn)[0] || cand[0]; CS.book = w ? w.code + '|' + w.asof : ''; }
+    const X = D.by.get(CS.book) || []; if (!X.length) { el.textContent = '\u2014'; return; }
+    const hd = document.createElement('p'); hd.className = 'note'; hd.style.fontWeight = 600;
+    hd.textContent = X[0].brand + ' \u00b7 ' + X[0].category + ' \u00b7 ' + X[0].code + ' \u00b7 book of ' + fmtDate(parseDate(X[0].asof)) + ' \u00b7 ' + (X[0].source === 'official' ? 'AMC file' : 'Groww copy of the AMC disclosure');
+    const tbl = document.createElement('table'); const h = tbl.createTHead().insertRow();
+    for (const [t, l] of [['Check', 1], ['Status', 1], ['Value', 0], ['Limit', 1], ['Finding', 1]]) { const th = document.createElement('th'); th.textContent = t; if (l) th.className = 'l'; h.append(th); }
+    const tb = tbl.createTBody();
+    for (const r of X.slice().sort((a, b) => (a.check < b.check ? -1 : 1))) {
+      const tr = tb.insertRow(); const a = (t, c) => { const td = tr.insertCell(); td.className = c; td.textContent = t == null ? '' : String(t); return td; };
+      a(r.check + ' ' + r.name, 'l'); const s = tr.insertCell(); s.className = 'l'; cTag(s, r.status); a(r.value, 'n'); a(r.limit, 'l'); const w = a(r.detail, 'l w'); w.style.whiteSpace = 'normal';
+    }
+    el.replaceChildren(hd, tbl);
+  });
+  dash.draw('cList', (el) => {
+    const D = cData(); if (!D) { failNote(el, dash.data('audit_checks').status); return; }
+    const X = D.C.filter((r) => (CS.st === 'fail' ? r.status === 'fail' : r.status === 'fail' || r.status === 'warn')).sort((a, b) => (a.status === b.status ? (a.check < b.check ? -1 : a.check > b.check ? 1 : a.asof < b.asof ? 1 : -1) : a.status === 'fail' ? -1 : 1));
+    const tbl = document.createElement('table'); const h = tbl.createTHead().insertRow();
+    for (const [t, l] of [['Status', 1], ['Check', 1], ['Strategy', 1], ['Family', 1], ['Book', 1], ['Source', 1], ['Finding', 1]]) { const th = document.createElement('th'); th.textContent = t; if (l) th.className = 'l'; h.append(th); }
+    const tb = tbl.createTBody();
+    for (const r of X) {
+      const tr = tb.insertRow(); const a = (t, c) => { const td = tr.insertCell(); td.className = c; td.textContent = t == null ? '' : String(t); return td; };
+      const s = tr.insertCell(); s.className = 'l'; cTag(s, r.status); a(r.check + ' ' + r.name, 'l'); a(r.brand + ' \u00b7 ' + r.code, 'l'); a(r.category, 'l'); a(fmtMon(parseDate(r.asof)), 'l'); a(r.source === 'official' ? 'AMC file' : 'Groww', 'l');
+      const w = a(r.detail, 'l w'); w.style.whiteSpace = 'normal';
+    }
+    const n = document.createElement('p'); n.className = 'note'; n.textContent = X.length + ' findings.';
+    el.replaceChildren(tbl, n);
+  });
+  root && root.addEventListener('click', (ev) => {
+    const fb = ev.target.closest('button[data-cfam]');
+    if (fb) { CS.fam = fb.dataset.cfam; CS.book = ''; for (const n of ['cFam', 'cGrid', 'cBook']) dash.draw(n); return; }
+    const cb = ev.target.closest('td[data-cbook]');
+    if (cb) { CS.book = cb.dataset.cbook; dash.draw('cGrid'); dash.draw('cBook'); const h2 = root.querySelector('#c-book-h'); if (h2) h2.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    const sb = ev.target.closest('button[data-cst]');
+    if (sb) { CS.st = sb.dataset.cst; for (const x of root.querySelectorAll('#c-st button')) { x.classList.toggle('on', x === sb); x.setAttribute('aria-pressed', x === sb ? 'true' : 'false'); } dash.draw('cList'); }
+  });
   // view switch: #summary shows the family summary; anything else shows the dashboard (redrawn so charts size to the page)
   function setView() {
     if (!root) return;
-    const v = location.hash === '#summary' ? 'summary' : location.hash === '#monthly' ? 'monthly' : location.hash === '#ledgers' ? 'ledgers' : location.hash === '#attribution' ? 'attribution' : location.hash === '#strategies' ? 'strategies' : location.hash === '#insight' ? 'insight' : '';
+    const v = location.hash === '#summary' ? 'summary' : location.hash === '#monthly' ? 'monthly' : location.hash === '#ledgers' ? 'ledgers' : location.hash === '#attribution' ? 'attribution' : location.hash === '#strategies' ? 'strategies' : location.hash === '#insight' ? 'insight' : location.hash === '#checks' ? 'checks' : '';
     const was = root.dataset.view || '';
     if (v) root.dataset.view = v; else delete root.dataset.view;
     if (was === v) return;
     if (!v) { const names = new Set([...root.querySelectorAll('[data-draw]')].map((e) => e.dataset.draw)); for (const n of names) dash.draw(n); }
     if (v === 'attribution') for (const n of ['aTime', 'aHeat', 'aDrill', 'aMonthly']) dash.draw(n);
+    if (v === 'checks') for (const n of ['cNote', 'cSum', 'cCover', 'cFam', 'cGrid', 'cBook', 'cList']) dash.draw(n);
     if (v === 'insight') for (const n of ['iNote', 'iCover', 'iFam', 'iMon', 'iCmp', 'iFundSel', 'iCard', 'iProf', 'iBets', 'iHist', 'iMethod']) dash.draw(n);
     if (v === 'strategies') for (const n of ['sNote', 'sFam', 'sMon', 'sMap', 'sFundSel', 'sFund', 'sHist', 'sSlSel', 'sLines', 'sMethod']) dash.draw(n);
-    if (v === 'monthly') for (const n of ['mAum', 'mPeers', 'mFundSel', 'mFundNote', 'mCash', 'mCap', 'mFno', 'mNet', 'mStrat']) dash.draw(n);
+    if (v === 'monthly') for (const n of ['mCat', 'mAum', 'mPeers', 'mFundSel', 'mFundNote', 'mCash', 'mCap', 'mFno', 'mNet', 'mStrat']) dash.draw(n);
     window.scrollTo(0, 0);
   }
   root && root.addEventListener('click', (ev) => {
     const lt = ev.target.closest('button[data-ltab]');
     if (lt) { LS.tab = lt.dataset.ltab; LS.sort = null; for (const x of root.querySelectorAll('#l-tab button')) { x.classList.toggle('on', x === lt); x.setAttribute('aria-pressed', x === lt ? 'true' : 'false'); } dash.draw('lNote'); dash.draw('lTable'); return; }
+    const mc = ev.target.closest('button[data-mcat]');
+    if (mc) { MS.cat = mc.dataset.mcat; MS.fund = null; for (const n of ['mCat', 'mAum', 'mPeers', 'mFundSel', 'mFundNote', 'mCash', 'mCap', 'mFno', 'mNet', 'mStrat']) dash.draw(n); return; }
     const mb = ev.target.closest('button[data-mbasis]');
     if (mb) { MS.basis = mb.dataset.mbasis; for (const x of root.querySelectorAll('#m-basis button')) { x.classList.toggle('on', x === mb); x.setAttribute('aria-pressed', x === mb ? 'true' : 'false'); } dash.draw('mCash'); dash.draw('mCap'); return; }
     const ml = ev.target.closest('button[data-mlayout]');

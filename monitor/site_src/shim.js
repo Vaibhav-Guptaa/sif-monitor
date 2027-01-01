@@ -2,7 +2,7 @@
    Provides the four calls sif.js uses (dash.data, dash.draw, dash.calc, dash.colors) so the same page code runs on
    any static host. Datasets are the CSVs in ./data/, loaded once; drawings rerun on resize. */
 (function () {
-  const NAMES = ['funds', 'daily', 'alloc', 'holdings', 'trades', 'aum', 'sources', 'families', 'attrib', 'attrib_top', 'monthly', 'ipo_master', 'ipo_summary', 'ipo_part', 'merger', 'merger_pos', 'ipo_workbook', 'attr_meta', 'attr_strat', 'attr_deals', 'attr_log', 'attr_monthly', 'filings', 'strat_book', 'strat_sleeves', 'strat_lines', 'strat_notes', 'insight_book', 'insight_prof', 'insight_cover'];
+  const NAMES = ['funds', 'daily', 'alloc', 'holdings', 'trades', 'aum', 'sources', 'families', 'attrib', 'attrib_top', 'monthly', 'ipo_master', 'ipo_summary', 'ipo_part', 'merger', 'merger_pos', 'ipo_workbook', 'attr_meta', 'attr_strat', 'attr_deals', 'attr_log', 'attr_monthly', 'filings', 'strat_book', 'strat_sleeves', 'strat_lines', 'strat_notes', 'insight_book', 'insight_prof', 'insight_cover', 'audit_checks', 'audit_books', 'audit_cover'];
   const store = {};          // name -> {status, data}
   const calcs = {};          // name -> {inputs, fn}
   const draws = new Map();   // name -> fn, in registration order

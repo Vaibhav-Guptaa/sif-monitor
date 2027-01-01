@@ -237,11 +237,25 @@ def monthly(s: pd.DataFrame) -> pd.DataFrame:
     m = pd.read_csv(ROOT / "data" / "monitor" / "ref" / "monthly_portfolios.csv")
     m["split_source"] = "research workbook"
     s = s[s["source"].isin(["official", "groww"])].copy()
-    s["key"] = s["fund"].str.lower() + "|" + s["asof"].str[:7]
-    s = s.drop_duplicates("key", keep="last").set_index("key")
+    # every series is keyed by the AMFI strategy code, never the brand: a house with several families (Altiva,
+    # qsif, Titanium, Magnum) has one book per family each month, and keying by brand stacked them into one line
+    s["code"] = s["code"].astype(str).str.upper()
+    s["key"] = s["code"] + "|" + s["asof"].str[:7]
+    s["_pri"] = (s["source"] == "official").astype(int)      # the AMC's own file wins over Groww's copy
+    s = s.sort_values(["key", "_pri", "asof"]).drop_duplicates("key", keep="last").set_index("key")
+    hyb = s[s["category"] == "Hybrid long-short"].drop_duplicates("code")
+    wb_code = {str(b).lower(): c for b, c in zip(hyb["brand"], hyb["code"])}
+    fam = families()
+    for _, r in fam[fam["category"] == "Hybrid long-short"].iterrows():   # workbook funds with no book held yet
+        wb_code.setdefault(str(r["family"]).lower(), str(r["code"]).upper())
+    miss = sorted(set(m["fund"].str.lower()) - set(wb_code))
+    if miss:
+        raise ValueError(f"monthly: no hybrid long-short AMFI code for workbook funds {miss}")
+    m["code"] = m["fund"].str.lower().map(wb_code)
+    m["category"] = "Hybrid long-short"
     g = lambda r, c: float(r.get(c, 0) or 0)
     for i, row in m.iterrows():
-        k = str(row["fund"]).lower() + "|" + str(row["month"])
+        k = str(row["code"]) + "|" + str(row["month"])
         if k not in s.index:
             continue
         r = s.loc[k]
@@ -273,20 +287,18 @@ def monthly(s: pd.DataFrame) -> pd.DataFrame:
             m.loc[i, ["tbills", "mm_other"]] = [tb, g(r, "f_mm") - tb]
         m.loc[i, "deriv_ok"] = 1 if deriv else 0
         m.loc[i, "split_source"] = "AMC file" if r["source"] == "official" else "Groww copy of the AMC disclosure"
-    # months disclosed after the workbook was made (e.g. Apex Nov 2026): add a row from the monitor's own reading
-    names = {str(f).lower(): f for f in m["fund"].unique()}
-    for k, r in s.iterrows():  # funds the workbook never covered (e.g. Eminence, launched Nov 2026)
-        fk = k.split("|")[0]
-        if fk not in names and r["source"] == "official":
-            names[fk] = r["brand"] if "brand" in r.index and isinstance(r["brand"], str) else fk.capitalize()
-    have = set(str(a).lower() + "|" + str(b) for a, b in zip(m["fund"], m["month"]))
+    # months disclosed after the workbook was made (e.g. Apex Nov 2026), and strategies the workbook never covered
+    # (other families, Eminence): one row per AMFI code and month from the monitor's own reading (AMC file, or
+    # Groww's copy of it where that is all we hold; split_source says which)
+    have = set(m["code"] + "|" + m["month"].astype(str))
     add = []
     for k, r in s.iterrows():
-        if k in have or k.split("|")[0] not in names:
+        if k in have:
             continue
         deriv = any(abs(g(r, c)) > 0.01 for c in ("stock_fut_short", "stock_fut_long", "index_fut")) or g(r, "n_opt_written") + g(r, "n_opt_bought") > 0
         tb = min(g(r, "f_mm"), g(r, "f_tbill"))  # money-market lines named as treasury bills
-        row = dict(fund=names[k.split("|")[0]], month=k.split("|")[1], asof=r["asof"], aum_cr=g(r, "aum_cr"),
+        brand = r["brand"] if isinstance(r.get("brand"), str) and r["brand"] else str(r["fund"]).capitalize()
+        row = dict(fund=brand, code=r["code"], category=r["category"], month=k.split("|")[1], asof=r["asof"], aum_cr=g(r, "aum_cr"),
                    tbills=tb, mm_other=g(r, "f_mm") - tb, gsec=g(r, "f_gsec"), corp_debt=g(r, "f_corp"), treps_cash=g(r, "f_cash"),
                    units=g(r, "f_units"), reit=g(r, "f_reit"),
                    net_nonlarge=g(r, "net_mid") + g(r, "net_small") + g(r, "net_unclassified"),
@@ -299,7 +311,11 @@ def monthly(s: pd.DataFrame) -> pd.DataFrame:
             row[c] = g(r, c)
         add.append(row)
     if add:
-        m = pd.concat([m, pd.DataFrame(add)], ignore_index=True).sort_values(["fund", "month"], kind="stable").reset_index(drop=True)
+        m = pd.concat([m, pd.DataFrame(add)], ignore_index=True)
+    m = m.sort_values(["category", "fund", "month"], kind="stable").reset_index(drop=True)
+    dup = m[m.duplicated(["code", "month"], keep=False)]
+    if len(dup):   # one book per strategy per month-end, or the month-by-month lines zig-zag between strategies
+        raise ValueError("monthly: more than one row for " + ", ".join(sorted(set(dup["code"] + " " + dup["month"]))))
     return m
 
 
